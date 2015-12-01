@@ -1,7 +1,8 @@
 /*
  * Copyright © 2014 Red Hat, Inc.
+ * Copyright © 2015 Dyalog Ltd.
  *
- * Author: Nikos Mavrogiannopoulos
+ * Author: Nikos Mavrogiannopoulos, Bjørn Christensen
  *
  * GnuTLS is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public License
@@ -163,7 +164,8 @@ get_id(const char *url, uint8_t *bin, size_t *bin_size, unsigned cert)
 	if (cert != 0) {
 		if (url_size < sizeof(WIN_URL) || strncmp(url, WIN_URL, WIN_URL_SIZE) != 0)
 			return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
-	} else {
+	}
+	else {
 		if (url_size < sizeof(WIN_URL) || strncmp(url, WIN_URL, WIN_URL_SIZE) != 0)
 			return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 	}
@@ -178,8 +180,9 @@ get_id(const char *url, uint8_t *bin, size_t *bin_size, unsigned cert)
 	p2 = strchr(p, ';');
 	if (p2 == NULL) {
 		url_size = strlen(p);
-	} else {
-		url_size = (p2-p);
+	}
+	else {
+		url_size = (p2 - p);
 	}
 
 	tmp.data = p;
@@ -196,8 +199,7 @@ void *memrev(unsigned char *pvData, DWORD cbData)
 	char t;
 	DWORD i;
 
-	for (i = 0; i<cbData / 2; i++)
-	{
+	for (i = 0; i < cbData / 2; i++){
 		t = pvData[i];
 		pvData[i] = pvData[cbData - 1 - i];
 		pvData[cbData - 1 - i] = t;
@@ -216,56 +218,43 @@ int capi_sign(gnutls_privkey_t key, void *userdata,
 	uint8_t digest[MAX_HASH_SIZE];
 	unsigned int digest_size;
 	gnutls_digest_algorithm_t algo;
-	DWORD size1 = 0 , sizesize = sizeof(DWORD);
+	DWORD size1 = 0, sizesize = sizeof(DWORD);
 	DWORD  ret_sig = 0;
 	int ret;
-	
-
 
 	signature->data = NULL;
 	signature->size = 0;
 
-
 	digest_size = raw_data->size;
 
-	switch (digest_size)
-	{
-	case 16:  Algid = CALG_MD5;			break;
+	switch (digest_size)	{
+		case 16:  Algid = CALG_MD5;			break;
 		//case 35:  size=20;					// DigestInfo SHA1
-	case 20:  Algid = CALG_SHA1;			break;
+		case 20:  Algid = CALG_SHA1;			break;
 		//case 51:  size=32;					// DigestInto SHA-256
-	case 32:  Algid = CALG_SHA_256;		break;
-	case 36:  Algid = CALG_SSL3_SHAMD5;	break;
-	case 48:  Algid = CALG_SHA_384;		break;
-	case 64:  Algid = CALG_SHA_512;		break;
-	default:
-		digest_size = sizeof(digest);
-		ret = decode_ber_digest_info(raw_data, &algo, digest, &digest_size);
-		if (ret < 0)
-			return gnutls_assert_val(ret);
-
-		switch (algo) {
-		case GNUTLS_DIG_SHA1:
-			Algid = CALG_SHA1;
-			break;
-#ifdef NCRYPT_SHA224_ALGORITHM
-		case GNUTLS_DIG_SHA224:
-			Algid = CALG_SHA_224;
-			break;
-#endif
-		case GNUTLS_DIG_SHA256:
-			Algid = CALG_SHA_256;
-			break;
-		case GNUTLS_DIG_SHA384:
-			Algid = CALG_SHA_384;
-			break;
-		case GNUTLS_DIG_SHA512:
-			Algid = CALG_SHA_512;
-			break;
+		case 32:  Algid = CALG_SHA_256;		break;
+		case 36:  Algid = CALG_SSL3_SHAMD5;	break;
+		case 48:  Algid = CALG_SHA_384;		break;
+		case 64:  Algid = CALG_SHA_512;		break;
 		default:
-			return gnutls_assert_val(GNUTLS_E_UNKNOWN_HASH_ALGORITHM);
-		}
+			digest_size = sizeof(digest);
+			ret = decode_ber_digest_info(raw_data, &algo, digest, &digest_size);
+			if (ret < 0)
+				return gnutls_assert_val(ret);
+
+			switch (algo) {
+				case GNUTLS_DIG_SHA1: 		Algid = CALG_SHA1;		break;
+#ifdef NCRYPT_SHA224_ALGORITHM
+				case GNUTLS_DIG_SHA224:		Algid = CALG_SHA_224;	break;
+#endif
+				case GNUTLS_DIG_SHA256:		Algid = CALG_SHA_256;	break;
+				case GNUTLS_DIG_SHA384:		Algid = CALG_SHA_384;	break;
+				case GNUTLS_DIG_SHA512:		Algid = CALG_SHA_512;	break;
+				default:
+					return gnutls_assert_val(GNUTLS_E_UNKNOWN_HASH_ALGORITHM);
+			}
 	}
+	
 	if (!CryptCreateHash(priv->hCryptProv, Algid, 0, 0, &hHash)) {
 		gnutls_assert();
 		_gnutls_debug_log("error in create hash: %d\n", (int)GetLastError());
@@ -282,39 +271,36 @@ int capi_sign(gnutls_privkey_t key, void *userdata,
 
 
 	if (!CryptGetHashParam(hHash, HP_HASHSIZE, (BYTE *)&size1, &sizesize, 0) ||
-			digest_size != size1) {
+		digest_size != size1) {
 		gnutls_assert();
 		_gnutls_debug_log("error in hash size: %d\n", (int)size1);
 		ret = GNUTLS_E_PK_SIGN_FAILED;
 		goto fail;
 	}
 
-	if (!CryptSignHash(hHash, priv->dwKeySpec, NULL, 0, NULL, &ret_sig)){
+	if (!CryptSignHash(hHash, priv->dwKeySpec, NULL, 0, NULL, &ret_sig)) {
 		gnutls_assert();
 		_gnutls_debug_log("error in pre-signing: %d\n", (int)GetLastError());
 		ret = GNUTLS_E_PK_SIGN_FAILED;
 		goto fail;
 	}
 
-					signature->size = ret_sig;
-					signature->data = (unsigned char*)gnutls_malloc(signature->size);
+	signature->size = ret_sig;
+	signature->data = (unsigned char*)gnutls_malloc(signature->size);
 
-					if (signature->data == NULL)
-						return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
+	if (signature->data == NULL)
+		return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
 
-	if(!CryptSignHash(hHash, priv->dwKeySpec, NULL, 0, signature->data, &ret_sig)){
+	if (!CryptSignHash(hHash, priv->dwKeySpec, NULL, 0, signature->data, &ret_sig)) {
 		gnutls_assert();
 		_gnutls_debug_log("error in signing: %d\n", (int)GetLastError());
 		ret = GNUTLS_E_PK_SIGN_FAILED;
 		goto fail;
 	}
 
-
-					memrev(signature->data,  signature->size);
+	memrev(signature->data, signature->size);
 
 	CryptDestroyHash(hHash);
-
-
 	signature->size = ret_sig;
 
 	return 0;
@@ -351,7 +337,7 @@ int capi_decrypt(gnutls_privkey_t key, void *userdata,
 	if (0 == CryptDecrypt(priv->hCryptProv, 0, true, 0, plaintext->data, &size))
 	{
 		gnutls_assert();
-		ret= GNUTLS_E_PK_DECRYPTION_FAILED;
+		ret = GNUTLS_E_PK_DECRYPTION_FAILED;
 		goto fail;
 	}
 
@@ -642,69 +628,66 @@ _gnutls_privkey_import_system_url(gnutls_privkey_t pkey,
 		goto cleanup;
 	}
 
-
-	if (kpi->dwProvType == 0)  /* dwProvType == 0 should mean that it is a CNG key https://msdn.microsoft.com/en-us/library/windows/desktop/aa381420(v=vs.85).aspx */
-	{
 	r = pNCryptOpenStorageProvider(&sctx, kpi->pwszProvName, 0);
-	if (FAILED(r)) {
-		ret = gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
-		goto cleanup;
-	}
+	if (!FAILED(r))  /* if this works carry on with CNG*/
+	{
 
-	r = pNCryptOpenKey(sctx, &nc, kpi->pwszContainerName, 0, 0);
-	if (FAILED(r)) {
-		ret = gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
-		goto cleanup;
-	}
+		r = pNCryptOpenKey(sctx, &nc, kpi->pwszContainerName, 0, 0);
+		if (FAILED(r)) {
+			ret = gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
+			goto cleanup;
+		}
 
-	r = pNCryptGetProperty(nc, NCRYPT_ALGORITHM_PROPERTY,
-				(BYTE*)algo_str, sizeof(algo_str),
-				&algo_str_size, 0);
-	if (FAILED(r)) {
-		ret = gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
-		goto cleanup;
-	}
+		r = pNCryptGetProperty(nc, NCRYPT_ALGORITHM_PROPERTY,
+					(BYTE*)algo_str, sizeof(algo_str),
+					&algo_str_size, 0);
+		if (FAILED(r)) {
+			ret = gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
+			goto cleanup;
+		}
 
-	if (StrCmpW(algo_str, BCRYPT_RSA_ALGORITHM) == 0) {
-		priv->pk = GNUTLS_PK_RSA;
-		priv->sign_algo = GNUTLS_SIGN_RSA_SHA256;
-		enc_too = 1;
-	} else if (StrCmpW(algo_str, BCRYPT_DSA_ALGORITHM) == 0) {
-		priv->pk = GNUTLS_PK_DSA;
-		priv->sign_algo = GNUTLS_SIGN_DSA_SHA1;
-	} else if (StrCmpW(algo_str, BCRYPT_ECDSA_P256_ALGORITHM) == 0) {
-		priv->pk = GNUTLS_PK_EC;
-		priv->sign_algo = GNUTLS_SIGN_ECDSA_SHA256;
-	} else if (StrCmpW(algo_str, BCRYPT_ECDSA_P384_ALGORITHM) == 0) {
-		priv->pk = GNUTLS_PK_EC;
-		priv->sign_algo = GNUTLS_SIGN_ECDSA_SHA384;
-	} else if (StrCmpW(algo_str, BCRYPT_ECDSA_P521_ALGORITHM) == 0) {
-		priv->pk = GNUTLS_PK_EC;
-		priv->sign_algo = GNUTLS_SIGN_ECDSA_SHA512;
-	} else {
-		_gnutls_debug_log("unknown key algorithm: %ls\n", algo_str);
-		ret = gnutls_assert_val(GNUTLS_E_UNKNOWN_PK_ALGORITHM);
-		goto cleanup;
-	}
-	priv->nc = nc;
+		if (StrCmpW(algo_str, BCRYPT_RSA_ALGORITHM) == 0) {
+			priv->pk = GNUTLS_PK_RSA;
+			priv->sign_algo = GNUTLS_SIGN_RSA_SHA256;
+			enc_too = 1;
+		} else if (StrCmpW(algo_str, BCRYPT_DSA_ALGORITHM) == 0) {
+			priv->pk = GNUTLS_PK_DSA;
+			priv->sign_algo = GNUTLS_SIGN_DSA_SHA1;
+		} else if (StrCmpW(algo_str, BCRYPT_ECDSA_P256_ALGORITHM) == 0) {
+			priv->pk = GNUTLS_PK_EC;
+			priv->sign_algo = GNUTLS_SIGN_ECDSA_SHA256;
+		} else if (StrCmpW(algo_str, BCRYPT_ECDSA_P384_ALGORITHM) == 0) {
+			priv->pk = GNUTLS_PK_EC;
+			priv->sign_algo = GNUTLS_SIGN_ECDSA_SHA384;
+		} else if (StrCmpW(algo_str, BCRYPT_ECDSA_P521_ALGORITHM) == 0) {
+			priv->pk = GNUTLS_PK_EC;
+			priv->sign_algo = GNUTLS_SIGN_ECDSA_SHA512;
+		} else {
+			_gnutls_debug_log("unknown key algorithm: %ls\n", algo_str);
+			ret = gnutls_assert_val(GNUTLS_E_UNKNOWN_PK_ALGORITHM);
+			goto cleanup;
+		}
+		priv->nc = nc;
 
-	ret = gnutls_privkey_import_ext3(pkey, priv, cng_sign,
-					 (enc_too!=0)?cng_decrypt:NULL,
-					 cng_deinit,
-					 cng_info, 0);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
+		ret = gnutls_privkey_import_ext3(pkey, priv, cng_sign,
+						 (enc_too!=0)?cng_decrypt:NULL,
+						 cng_deinit,
+						 cng_info, 0);
+		if (ret < 0) {
+			gnutls_assert();
+			goto cleanup;
+		}
 	}
 	else    /* this should be CAPI*/
 	{
+		_gnutls_debug_log("error in opening CNG keystore: %x from %ls\n",
+			(int) r, kpi->pwszProvName);
+
 		if (CryptAcquireContextW(&hCryptProv,
 			kpi->pwszContainerName,
 			kpi->pwszProvName,
 			kpi->dwProvType,
-			kpi->dwFlags))
-		{
+			kpi->dwFlags)) {
 			for (i = 0; i < kpi->cProvParam; i++)
 				if (!CryptSetProvParam(hCryptProv,
 					kpi->rgProvParam[i].dwParam,
@@ -717,8 +700,7 @@ _gnutls_privkey_import_system_url(gnutls_privkey_t pkey,
 		}
 		else
 			dwErrCode = GetLastError();
-		if (ERROR_SUCCESS != dwErrCode)
-		{
+		if (ERROR_SUCCESS != dwErrCode) 	{
 			_gnutls_debug_log("error in getting cryptprov: %d from %s\n",
 				(int)GetLastError(), url);
 			ret = gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
@@ -731,28 +713,25 @@ _gnutls_privkey_import_system_url(gnutls_privkey_t pkey,
 			DWORD len = sizeof(buf);
 			
 
-			if (CryptGetProvParam(hCryptProv, PP_ENUMALGS_EX, buf, &len, CRYPT_FIRST))
-			{
+			if (CryptGetProvParam(hCryptProv, PP_ENUMALGS_EX, buf, &len, CRYPT_FIRST)) {
 				DWORD hash = 0;
 				do {
-					switch (pAlgo->aiAlgid)
-					{
-					case CALG_RSA_SIGN:
-						priv->pk = GNUTLS_PK_RSA;
-						enc_too = 1;
-						break;
-					case CALG_DSS_SIGN:
-						priv->pk = priv->pk == GNUTLS_PK_RSA ? GNUTLS_PK_RSA : GNUTLS_PK_DSA;
-						break;
-					case CALG_SHA1:
-						hash = 1;
-						break;
-					case CALG_SHA_256:
-						hash = 256;
-						break;
-
-					default:
-						break;
+					switch (pAlgo->aiAlgid) {
+						case CALG_RSA_SIGN:
+							priv->pk = GNUTLS_PK_RSA;
+							enc_too = 1;
+							break;
+						case CALG_DSS_SIGN:
+							priv->pk = priv->pk == GNUTLS_PK_RSA ? GNUTLS_PK_RSA : GNUTLS_PK_DSA;
+							break;
+						case CALG_SHA1:
+							hash = 1;
+							break;
+						case CALG_SHA_256:
+							hash = 256;
+							break;
+						default:
+							break;
 					}
 
 					len = sizeof(buf);  // reset the buffer size
@@ -762,7 +741,6 @@ _gnutls_privkey_import_system_url(gnutls_privkey_t pkey,
 					priv->sign_algo = GNUTLS_SIGN_DSA_SHA1;
 				else
 					priv->sign_algo = (hash > 1) ? GNUTLS_SIGN_RSA_SHA256 : GNUTLS_SIGN_RSA_SHA1;
-
 			}
 		}
 
@@ -777,7 +755,6 @@ _gnutls_privkey_import_system_url(gnutls_privkey_t pkey,
 			gnutls_assert();
 			goto cleanup;
 		}
-
 	}
 	ret = 0;
  cleanup:
