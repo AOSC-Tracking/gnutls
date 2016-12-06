@@ -113,6 +113,7 @@ gnutls_x509_privkey_cpy(gnutls_x509_privkey_t dst,
 
 	dst->params.params_nr = src->params.params_nr;
 	dst->params.flags = src->params.flags;
+	dst->params.algo = src->params.algo;
 
 	dst->pk_algorithm = src->pk_algorithm;
 
