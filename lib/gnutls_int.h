@@ -120,6 +120,8 @@ typedef struct {
 #define MAX_FILENAME 512
 #define MAX_HASH_SIZE 64
 
+#define MAX_MAC_KEY_SIZE 64
+
 #define MAX_CIPHER_BLOCK_SIZE 16
 #define MAX_CIPHER_KEY_SIZE 32
 
@@ -531,6 +533,9 @@ struct gnutls_key_st {
 
 	/* TLS pre-master key; applies to 1.2 and 1.3 */
 	gnutls_datum_t key;
+
+	/* The key to encrypt and decrypt session tickets */
+	uint8_t session_ticket_key[16+MAX_CIPHER_KEY_SIZE+MAX_MAC_KEY_SIZE];
 
 	/* this is used to hold the peers authentication data 
 	 */
@@ -1323,6 +1328,9 @@ typedef struct {
 
 	/* the ciphersuite received in HRR */
 	uint8_t hrr_cs[2];
+
+	int session_ticket_enable;
+	int session_ticket_renew;
 
 	/* If you add anything here, check _gnutls_handshake_internal_state_clear().
 	 */
