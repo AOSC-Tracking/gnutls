@@ -3,6 +3,7 @@
 
 #include "auth/psk.h"
 #include <hello_ext.h>
+#include "tls13/session_ticket.h"
 
 extern const hello_ext_entry_st ext_pre_shared_key;
 

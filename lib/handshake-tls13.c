@@ -54,7 +54,7 @@
 #include "tls13/certificate.h"
 #include "tls13/finished.h"
 #include "tls13/key_update.h"
-#include "tls13/session_ticket.h"
+#include "ext/pre_shared_key.h"
 
 static int generate_hs_traffic_keys(gnutls_session_t session);
 static int generate_ap_traffic_keys(gnutls_session_t session);
@@ -188,6 +188,14 @@ static int generate_ap_traffic_keys(gnutls_session_t session)
 	_gnutls_nss_keylog_write(session, "EXPORTER_SECRET",
 				 session->key.proto.tls13.ap_expkey,
 				 session->security_parameters.prf->output_size);
+
+	ret = _tls13_derive_secret(session, RMS_MASTER_LABEL, sizeof(RMS_MASTER_LABEL)-1,
+				   session->internals.handshake_hash_buffer.data,
+				   session->internals.handshake_hash_buffer_client_finished_len,
+				   session->key.proto.tls13.temp_secret,
+				   session->key.proto.tls13.ap_rms);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
 
 	_gnutls_epoch_bump(session);
 	ret = _gnutls_epoch_dup(session);
@@ -436,6 +444,13 @@ _gnutls13_recv_async_handshake(gnutls_session_t session, gnutls_buffer_st *buf)
 			ret = _gnutls13_recv_session_ticket(session, buf);
 			if (ret < 0)
 				return gnutls_assert_val(ret);
+
+			memcpy(session->internals.tls13_ticket.resumption_master_secret,
+			       session->key.proto.tls13.ap_rms,
+			       session->key.proto.tls13.temp_secret_size);
+
+			session->internals.tls13_ticket.prf = session->security_parameters.prf;
+
 			break;
 		default:
 			gnutls_assert();

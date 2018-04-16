@@ -29,6 +29,10 @@ psk_ke_modes_is_required(gnutls_session_t session)
 {
 	gnutls_psk_client_credentials_t cred;
 
+	if (session->internals.session_ticket_enable &&
+	    session->internals.tls13_ticket.ticket.data != NULL)
+		return 1;
+
 	if (session->internals.priorities->have_psk) {
 		cred = (gnutls_psk_client_credentials_t)
 		    _gnutls_get_cred(session, GNUTLS_CRD_PSK);
@@ -66,6 +70,16 @@ psk_ke_modes_get_enabled(gnutls_session_t session, uint8_t ke_modes[2])
 		ke_modes[i++] = PSK_KE;
 	if (have_dhpsk)
 		ke_modes[i++] = PSK_DHE_KE;
+
+	/* If no modes are enabled in priority strings and the client
+	 * has a ticket to send, enable DHE-PSK at least */
+	if (i == 0 &&
+	    session->internals.session_ticket_enable &&
+	    session->internals.tls13_ticket.ticket.data != NULL) {
+		ke_modes[0] = PSK_DHE_KE;
+		return 1;
+	}
+
 	return i;
 }
 

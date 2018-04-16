@@ -493,6 +493,7 @@ struct gnutls_key_st {
 			uint8_t hs_ckey[MAX_HASH_SIZE]; /* client_handshake_traffic_secret */
 			uint8_t hs_skey[MAX_HASH_SIZE]; /* server_handshake_traffic_secret */
 			uint8_t ap_expkey[MAX_HASH_SIZE]; /* exporter_master_secret */
+			uint8_t ap_rms[MAX_HASH_SIZE]; /* resumption_master_secret */
 		} tls13; /* tls1.3 */
 
 		/* Folow the SSL3.0 and TLS1.2 key exchanges */
@@ -932,6 +933,19 @@ typedef struct gnutls_dh_params_int {
 				 */
 } dh_params_st;
 
+/* TLS 1.3 session ticket
+ */
+typedef struct tls13_ticket {
+	time_t timestamp;
+	uint32_t lifetime;
+	uint32_t age_add;
+	uint8_t nonce[255];
+	size_t nonce_size;
+	const mac_entry_st *prf;
+	uint8_t resumption_master_secret[MAX_HASH_SIZE];
+	gnutls_datum_t ticket;
+} tls13_ticket_t;
+
 /* DTLS session state
  */
 typedef struct {
@@ -1228,6 +1242,7 @@ typedef struct {
 #define HSK_PSK_SELECTED (1<<14)
 #define HSK_KEY_SHARE_SENT (1<<15) /* server: key share was sent to client */
 #define HSK_KEY_SHARE_RECEIVED (1<<16) /* client: key share was received */
+#define HSK_SESSION_TICKET_SENT (1<<17)
 
 	/* The hsk_flags are for use within the ongoing handshake;
 	 * they are reset to zero prior to handshake start by gnutls_handshake. */
@@ -1334,6 +1349,8 @@ typedef struct {
 
 	int session_ticket_enable;
 	int session_ticket_renew;
+
+	tls13_ticket_t tls13_ticket;
 
 	/* If you add anything here, check _gnutls_handshake_internal_state_clear().
 	 */

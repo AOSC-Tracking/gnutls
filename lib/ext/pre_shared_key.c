@@ -26,7 +26,9 @@
 #include "secrets.h"
 #include "tls13/psk_ext_parser.h"
 #include "tls13/finished.h"
+#include "tls13/session_ticket.h"
 #include "auth/psk_passwd.h"
+#include <ext/session_ticket.h>
 #include <ext/pre_shared_key.h>
 #include <assert.h>
 
@@ -57,13 +59,46 @@ select_ke_mode(gnutls_session_t session, uint8_t ke_modes[2], unsigned ke_modes_
 }
 
 static int
-compute_binder_key(const mac_entry_st *prf,
-		const uint8_t *key, size_t keylen,
-		void *out)
+compute_psk_from_ticket(tls13_ticket_t *ticket, gnutls_datum_t *key)
 {
 	int ret;
-	char label[] = "ext binder";
-	size_t label_len = sizeof(label) - 1;
+	char label[] = "resumption";
+
+	if (unlikely(ticket->prf == NULL || ticket->prf->output_size == 0))
+		return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
+
+	key->data = gnutls_malloc(ticket->prf->output_size);
+	if (!key->data) {
+		gnutls_assert();
+		return GNUTLS_E_MEMORY_ERROR;
+	}
+	key->size = ticket->prf->output_size;
+
+	ret = _tls13_expand_secret2(ticket->prf,
+				    label, sizeof(label)-1,
+				    ticket->nonce, ticket->nonce_size,
+				    ticket->resumption_master_secret,
+				    key->size,
+				    key->data);
+	if (ret < 0)
+		gnutls_assert();
+
+	return ret;
+}
+
+static int
+compute_binder_key(const mac_entry_st *prf,
+		   const uint8_t *key, size_t keylen,
+		   bool resuming,
+		   void *out)
+{
+	int ret;
+	char ext_label[] = "ext binder";
+	size_t ext_label_len = sizeof(ext_label) - 1;
+	char res_label[] = "res binder";
+	size_t res_label_len = sizeof(res_label) - 1;
+	char *label = resuming ? res_label : ext_label;
+	size_t label_len = resuming ? res_label_len : ext_label_len;
 	uint8_t tmp_key[MAX_HASH_SIZE];
 
 	/* Compute HKDF-Extract(0, psk) */
@@ -88,6 +123,7 @@ compute_psk_binder(gnutls_session_t session,
 		const mac_entry_st *prf, unsigned binders_length, unsigned hash_size,
 		int exts_length, int ext_offset,
 		const gnutls_datum_t *psk, const gnutls_datum_t *client_hello,
+		bool resuming,
 		void *out)
 {
 	int ret;
@@ -163,7 +199,7 @@ compute_psk_binder(gnutls_session_t session,
 	}
 
 	ret = compute_binder_key(prf,
-				 psk->data, psk->size,
+				 psk->data, psk->size, resuming,
 				 binder_key);
 	if (ret < 0) {
 		gnutls_assert();
@@ -194,23 +230,95 @@ client_send_params(gnutls_session_t session,
 	uint8_t binder_value[MAX_HASH_SIZE];
 	size_t length, pos;
 	gnutls_datum_t username = {NULL, 0}, key = {NULL, 0}, client_hello;
-	const mac_entry_st *prf = cred->binder_algo;
-	unsigned hash_size = _gnutls_mac_get_algo_len(prf);
-	int free_data;
+	const mac_entry_st *prf = NULL;
+	unsigned hash_size = 0;
+	time_t cur_time;
+	int ticket_age;
+	uint32_t ob_ticket_age = 0;
+	int free_username = 0, free_key = 0;
+	psk_auth_info_t info;
+	bool resuming = 0;
 
-	if (prf == NULL || hash_size == 0 || hash_size > 255)
-		return gnutls_assert_val(GNUTLS_E_INSUFFICIENT_CREDENTIALS);
+	/* First, let's see if we have a session ticket to send */
+	if (session->internals.session_ticket_enable &&
+	    session->internals.tls13_ticket.ticket.data != NULL) {
+		/* We found a session ticket */
+		if (unlikely(session->internals.tls13_ticket.prf == NULL)) {
+			_gnutls13_session_ticket_unset(session);
+			ret = gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
+			goto cleanup;
+		}
+		prf = session->internals.tls13_ticket.prf;
+		hash_size = _gnutls_mac_get_algo_len(prf);
 
-	/* Credentials but no username set - this extension is not applicable */
-	if (!_gnutls_have_psk_credentials(cred))
-		return 0;
+		/* Check whether the ticket is stale */
+		cur_time = gnutls_time(0);
+		ticket_age = cur_time - session->internals.tls13_ticket.timestamp;
+		if (ticket_age < 0 || ticket_age > cur_time) {
+			_gnutls13_session_ticket_unset(session);
+			ret = gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
+			goto cleanup;
+		}
+		if ((unsigned int) ticket_age > session->internals.tls13_ticket.lifetime) {
+			_gnutls13_session_ticket_unset(session);
+			ret = 0;
+			goto cleanup;
+		}
 
-	ret = _gnutls_find_psk_key(session, cred, &username, &key, &free_data);
-	if (ret < 0)
-		return gnutls_assert_val(ret);
+		username.data = session->internals.tls13_ticket.ticket.data;
+		username.size = session->internals.tls13_ticket.ticket.size;
+		free_username = 0;
 
-	if (username.size == 0 || username.size > UINT16_MAX) {
-		ret = gnutls_assert_val(GNUTLS_E_INVALID_PASSWORD);
+		ret = compute_psk_from_ticket(&session->internals.tls13_ticket, &key);
+		if (ret < 0) {
+			_gnutls13_session_ticket_unset(session);
+			gnutls_assert();
+			goto cleanup;
+		}
+		free_key = 1;
+
+		/* Calculate obfuscated ticket age, in milliseconds, mod 2^32 */
+		ob_ticket_age = ticket_age * 1000 + session->internals.tls13_ticket.age_add;
+		resuming = 1;
+	}
+	/* No ticket to send - let's see if there's a PSK we can use */
+	else if (cred) {
+		int free_data;
+
+		prf = cred->binder_algo;
+		hash_size = _gnutls_mac_get_algo_len(prf);
+
+		if (prf == NULL || hash_size == 0 || hash_size > 255)
+			return gnutls_assert_val(GNUTLS_E_INSUFFICIENT_CREDENTIALS);
+
+		/* Credentials but no username set - this extension is not applicable */
+		if (!_gnutls_have_psk_credentials(cred))
+			return 0;
+
+		ret = _gnutls_find_psk_key(session, cred, &username, &key, &free_data);
+		if (ret < 0)
+			return gnutls_assert_val(ret);
+		free_username = free_key = free_data;
+
+		if (username.size == 0 || username.size > UINT16_MAX) {
+			ret = gnutls_assert_val(GNUTLS_E_INVALID_PASSWORD);
+			goto cleanup;
+		}
+
+		ret = _gnutls_auth_info_set(session, GNUTLS_CRD_PSK, sizeof(psk_auth_info_st), 1);
+		if (ret < 0) {
+			gnutls_assert();
+			goto cleanup;
+		}
+
+		info = _gnutls_get_auth_info(session, GNUTLS_CRD_PSK);
+		assert(info != NULL);
+
+		memcpy(info->username, username.data, username.size);
+		info->username[username.size] = 0;
+	} else {
+		/* No credentials - this extension is not applicable */
+		ret = 0;
 		goto cleanup;
 	}
 
@@ -228,8 +336,8 @@ client_send_params(gnutls_session_t session,
 		goto cleanup;
 	}
 
-	/* Now append the ticket age, which is always zero for out-of-band PSKs */
-	if ((ret = _gnutls_buffer_append_prefix(extdata, 32, 0)) < 0) {
+	/* Now append the obfuscated ticket age */
+	if ((ret = _gnutls_buffer_append_prefix(extdata, 32, ob_ticket_age)) < 0) {
 		gnutls_assert();
 		goto cleanup;
 	}
@@ -250,7 +358,7 @@ client_send_params(gnutls_session_t session,
 
 	ret = compute_psk_binder(session, prf,
 				 hash_size+1, hash_size, extdata->length-pos,
-				 ext_offset, &key, &client_hello,
+				 ext_offset, &key, &client_hello, resuming,
 				 binder_value);
 	if (ret < 0) {
 		gnutls_assert();
@@ -260,7 +368,7 @@ client_send_params(gnutls_session_t session,
 	/* Associate the selected pre-shared key with the session */
 	session->key.psk.data = key.data;
 	session->key.psk.size = key.size;
-	session->key.psk_needs_free = free_data;
+	session->key.psk_needs_free = free_key;
 	key.data = NULL;
 	session->key.proto.tls13.binder_prf = prf;
 
@@ -278,13 +386,17 @@ client_send_params(gnutls_session_t session,
 		goto cleanup;
 	}
 
+	if (resuming)
+		session->internals.hsk_flags |= HSK_SESSION_TICKET_SENT;
+
 	ret = 0;
 
 cleanup:
-	if (free_data) {
+	if (free_username)
 		_gnutls_free_datum(&username);
+	if (free_key)
 		_gnutls_free_temp_key_datum(&key);
-	}
+
 	return ret;
 }
 
@@ -319,6 +431,9 @@ static int server_recv_params(gnutls_session_t session,
 	psk_ext_parser_st psk_parser;
 	struct psk_st psk;
 	psk_auth_info_t info;
+	tls13_ticket_t ticket_data;
+	int ticket_age;
+	bool resuming = 0;
 
 	ret = _gnutls13_psk_ext_parser_init(&psk_parser, data, len);
 	if (ret < 0) {
@@ -328,12 +443,16 @@ static int server_recv_params(gnutls_session_t session,
 	}
 
 	while ((ret = _gnutls13_psk_ext_parser_next_psk(&psk_parser, &psk)) >= 0) {
-		if (psk.ob_ticket_age == 0) {
-			cand_index = ret;
+		cand_index = ret;
 
+		/* Is this a PSK? */
+		if (psk.ob_ticket_age == 0) {
 			/* _gnutls_psk_pwd_find_entry() expects 0-terminated identities */
 			if (psk.identity.size > 0 && psk.identity.size <= MAX_USERNAME_SIZE) {
 				char identity_str[psk.identity.size + 1];
+
+				prf = pskcred->binder_algo;
+				hash_size = prf->output_size;
 
 				memcpy(identity_str, psk.identity.data, psk.identity.size);
 				identity_str[psk.identity.size] = 0;
@@ -343,8 +462,49 @@ static int server_recv_params(gnutls_session_t session,
 					return gnutls_assert_val(ret);
 
 				psk_index = cand_index;
+
 				break;
 			}
+		}
+
+		/* Is this a session ticket? */
+		if (session->internals.session_ticket_enable &&
+		    (ret = _gnutls13_unpack_session_ticket(session, &psk.identity, &ticket_data)) == 0) {
+			prf = ticket_data.prf;
+			hash_size = prf->output_size;
+
+			if (!prf) {
+				_gnutls13_ticket_data_destroy(&ticket_data);
+				return gnutls_assert_val(GNUTLS_E_INVALID_SESSION);
+			}
+
+			session->internals.session_ticket_renew = 0;
+
+			/* Check whether ticket is stale or not */
+			ticket_age = psk.ob_ticket_age - ticket_data.age_add;
+			if (ticket_age < 0) {
+				session->internals.session_ticket_renew = 1;
+				_gnutls13_ticket_data_destroy(&ticket_data);
+				return 0;
+			}
+			if ((unsigned int) (ticket_age / 1000) > ticket_data.lifetime) {
+				session->internals.session_ticket_renew = 1;
+				_gnutls13_ticket_data_destroy(&ticket_data);
+				return 0;
+			}
+
+			ret = compute_psk_from_ticket(&ticket_data, &key);
+			if (ret < 0) {
+				session->internals.session_ticket_renew = 1;
+				_gnutls13_ticket_data_destroy(&ticket_data);
+				return gnutls_assert_val(GNUTLS_E_INSUFFICIENT_CREDENTIALS);
+			}
+
+			_gnutls13_ticket_data_destroy(&ticket_data);
+
+			psk_index = cand_index;
+			resuming = 1;
+			break;
 		}
 	}
 
@@ -366,10 +526,8 @@ static int server_recv_params(gnutls_session_t session,
 	}
 
 	/* Compute the binder value for this PSK */
-	prf = pskcred->binder_algo;
-	hash_size = prf->output_size;
 	ret = compute_psk_binder(session, prf, psk_parser.binder_len+2, hash_size, 0, 0,
-				 &key, &full_client_hello,
+				 &key, &full_client_hello, resuming,
 				 binder_value);
 	if (ret < 0) {
 		gnutls_assert();
@@ -383,10 +541,22 @@ static int server_recv_params(gnutls_session_t session,
 		goto fail;
 	}
 
-	ret = select_ke_mode(session, session->internals.psk_ke_modes, session->internals.psk_ke_modes_size);
-	if (ret < 0) {
-		gnutls_assert();
-		goto fail;
+	if (!resuming) {
+		ret = select_ke_mode(session, session->internals.psk_ke_modes, session->internals.psk_ke_modes_size);
+		if (ret < 0) {
+			gnutls_assert();
+			goto fail;
+		}
+	} else {
+		if (memchr(session->internals.psk_ke_modes, PSK_DHE_KE, session->internals.psk_ke_modes_size) != NULL)
+			ret = PSK_DHE_KE;
+		else if (memchr(session->internals.psk_ke_modes, PSK_KE, session->internals.psk_ke_modes_size) != NULL)
+			ret = PSK_KE;
+		else {
+			ret = GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE;
+			gnutls_assert();
+			goto fail;
+		}
 	}
 
 	session->internals.psk_ke_mode = ret;
@@ -399,7 +569,7 @@ static int server_recv_params(gnutls_session_t session,
 
 	/* save the username in psk_auth_info to make it available
 	 * using gnutls_psk_server_get_username() */
-	if (psk.ob_ticket_age == 0) {
+	if (!resuming) {
 		if (psk.identity.size >= sizeof(info->username)) {
 			gnutls_assert();
 			ret = GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER;
@@ -478,24 +648,19 @@ static int _gnutls_psk_send_params(gnutls_session_t session,
 		if (session->internals.hsk_flags & HSK_PSK_KE_MODES_SENT) {
 			cred = (gnutls_psk_client_credentials_t)
 					_gnutls_get_cred(session, GNUTLS_CRD_PSK);
-			/* If there are no PSK credentials, this extension is not applicable,
-			 * so we return zero. */
-			if (cred == NULL || !session->internals.priorities->have_psk)
-				return 0;
-
-			return client_send_params(session, extdata, cred);
-		} else {
-			return 0;
 		}
+
+		if (!session->internals.session_ticket_enable && !session->internals.priorities->have_psk)
+			return 0;
+
+		return client_send_params(session, extdata, cred);
 	} else {
 		vers = get_version(session);
 
 		if (!vers || !vers->tls13_sem)
 			return 0;
 
-		cred = (gnutls_psk_client_credentials_t)
-				_gnutls_get_cred(session, GNUTLS_CRD_PSK);
-		if (cred == NULL || !session->internals.priorities->have_psk)
+		if (!session->internals.session_ticket_enable && !session->internals.priorities->have_psk)
 			return 0;
 
 		if (session->internals.hsk_flags & HSK_PSK_KE_MODES_RECEIVED)
@@ -528,6 +693,7 @@ static int _gnutls_psk_recv_params(gnutls_session_t session,
 				_gnutls_handshake_log("EXT[%p]: Selected PSK mode\n", session);
 				session->internals.hsk_flags |= HSK_PSK_SELECTED;
 			}
+
 			return 0;
 		} else {
 			return gnutls_assert_val(GNUTLS_E_RECEIVED_ILLEGAL_EXTENSION);
@@ -544,7 +710,7 @@ static int _gnutls_psk_recv_params(gnutls_session_t session,
 
 			/* If there are no PSK credentials, this extension is not applicable,
 			 * so we return zero. */
-			if (pskcred == NULL)
+			if (pskcred == NULL && !session->internals.session_ticket_enable)
 				return 0;
 
 			return server_recv_params(session, data, len, pskcred);

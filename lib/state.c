@@ -51,6 +51,7 @@
 #include <intprops.h>
 #include <gnutls/dtls.h>
 #include "dtls.h"
+#include "tls13/session_ticket.h"
 
 /* These should really be static, but src/tests.c calls them.  Make
    them public functions?  */
@@ -459,6 +460,9 @@ void gnutls_deinit(gnutls_session_t session)
 	gnutls_credentials_clear(session);
 	_gnutls_selected_certs_deinit(session);
 
+	/* destroy any session ticket we may have received */
+	_gnutls13_session_ticket_unset(session);
+
 	/* we rely on priorities' internal reference counting */
 	gnutls_priority_deinit(session->internals.priorities);
 
@@ -726,6 +730,12 @@ gnutls_handshake_set_private_extensions(gnutls_session_t session,
 int gnutls_session_is_resumed(gnutls_session_t session)
 {
 	if (session->security_parameters.entity == GNUTLS_CLIENT) {
+		const version_entry_st *ver = get_version(session);
+		if (ver->tls13_sem &&
+		    (session->internals.hsk_flags & HSK_PSK_SELECTED) &&
+		    (session->internals.hsk_flags & HSK_SESSION_TICKET_SENT))
+			return 1;
+
 		if (session->security_parameters.session_id_size > 0 &&
 		    session->security_parameters.session_id_size ==
 		    session->internals.resumed_security_parameters.

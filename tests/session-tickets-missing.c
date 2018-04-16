@@ -296,7 +296,11 @@ void start(const char *prio)
 void doit(void)
 {
 	start("NORMAL:-VERS-ALL:+VERS-TLS1.2");
+	/* This test doesn't work for TLS 1.3, because there is no way
+	 * for a client to tell the server not send NST.  */
+#if 0
 	start("NORMAL:-VERS-ALL:+VERS-TLS1.3");
+#endif
 	start("NORMAL");
 }
 

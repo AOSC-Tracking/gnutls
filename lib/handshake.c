@@ -54,6 +54,7 @@
 #include <random.h>
 #include <dtls.h>
 #include "secrets.h"
+#include "tls13/session_ticket.h"
 
 #define TRUE 1
 #define FALSE 0
@@ -2501,11 +2502,10 @@ static int _gnutls_recv_supplemental(gnutls_session_t session)
  **/
 int gnutls_handshake(gnutls_session_t session)
 {
+	const version_entry_st *vers = get_version(session);
 	int ret;
 
 	if (unlikely(session->internals.initial_negotiation_completed)) {
-		const version_entry_st *vers = get_version(session);
-
 		if (vers->tls13_sem) {
 			if (session->security_parameters.entity == GNUTLS_CLIENT) {
 				return gnutls_session_key_update(session, GNUTLS_KU_PEER);
@@ -2553,6 +2553,7 @@ int gnutls_handshake(gnutls_session_t session)
 	} else {
 		ret = handshake_server(session);
 	}
+
 	if (ret < 0) {
 		/* In the case of a rehandshake abort
 		 * we should reset the handshake's internal state.
@@ -2579,6 +2580,22 @@ int gnutls_handshake(gnutls_session_t session)
 		_gnutls_handshake_internal_state_clear(session);
 
 		_gnutls_epoch_bump(session);
+	}
+
+	/*
+	 * Handshake is complete, and application traffic keys are available.
+	 * Now we send a TLS 1.3 NewSessionTicket if requested.
+	 */
+	if (vers->tls13_sem &&
+	    session->security_parameters.entity == GNUTLS_SERVER &&
+	    session->internals.session_ticket_renew) {
+		do {
+			ret = _gnutls13_send_session_ticket(session, ret == GNUTLS_E_AGAIN);
+		} while (ret == GNUTLS_E_AGAIN);
+		if (ret < 0) {
+			gnutls_assert();
+			return ret;
+		}
 	}
 
 	return 0;
