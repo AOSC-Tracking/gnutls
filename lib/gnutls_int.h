@@ -1211,9 +1211,6 @@ typedef struct {
 	/* it is a copy of the handshake hash buffer if post handshake is used */
 	gnutls_buffer_st post_handshake_hash_buffer;
 
-/* When either of PSK or DHE-PSK is received */
-#define HSK_PSK_KE_MODES_RECEIVED (HSK_PSK_KE_MODE_PSK|HSK_PSK_KE_MODE_DHE_PSK|HSK_PSK_KE_MODE_INVALID)
-
 #define HSK_CRT_VRFY_EXPECTED 1
 #define HSK_CRT_SENT (1<<1)
 #define HSK_CRT_ASKED (1<<2)
@@ -1225,15 +1222,12 @@ typedef struct {
 #define HSK_HAVE_FFDHE (1<<9) /* whether the peer has advertized at least an FFDHE group */
 #define HSK_USED_FFDHE (1<<10) /* whether ffdhe was actually negotiated and used */
 #define HSK_PSK_KE_MODES_SENT (1<<11)
-#define HSK_PSK_KE_MODE_PSK (1<<12) /* client: whether PSK without DH is allowed,
-				     * server: whether PSK without DH is selected. */
+#define HSK_PSK_KE_MODES_RECEIVED (1<<12)
+
 #define HSK_PSK_KE_MODE_INVALID (1<<13) /* server: no compatible PSK modes were seen */
-#define HSK_PSK_KE_MODE_DHE_PSK (1<<14) /* server: whether PSK with DH is selected
-					 * client: whether PSK with DH is allowed
-					 */
-#define HSK_PSK_SELECTED (1<<15)
-#define HSK_KEY_SHARE_SENT (1<<16) /* server: key share was sent to client */
-#define HSK_KEY_SHARE_RECEIVED (1<<17) /* client: key share was received */
+#define HSK_PSK_SELECTED (1<<14)
+#define HSK_KEY_SHARE_SENT (1<<15) /* server: key share was sent to client */
+#define HSK_KEY_SHARE_RECEIVED (1<<16) /* client: key share was received */
 
 	/* The hsk_flags are for use within the ongoing handshake;
 	 * they are reset to zero prior to handshake start by gnutls_handshake. */
@@ -1328,6 +1322,15 @@ typedef struct {
 
 	/* the ciphersuite received in HRR */
 	uint8_t hrr_cs[2];
+
+#define PSK_KE 0
+#define PSK_DHE_KE 1
+
+	/* the PSK key exchange mode selected by the server */
+	uint8_t psk_ke_mode;
+	/* the PSK key exchange modes advertised by the client */
+	uint8_t psk_ke_modes[2];
+	unsigned psk_ke_modes_size;
 
 	int session_ticket_enable;
 	int session_ticket_renew;

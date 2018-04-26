@@ -209,15 +209,11 @@ static int generate_hs_traffic_keys(gnutls_session_t session)
 	if (unlikely(session->key.proto.tls13.temp_secret_size == 0))
 		return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 
-	if ((session->security_parameters.entity == GNUTLS_CLIENT &&
-	    !(session->internals.hsk_flags & HSK_KEY_SHARE_RECEIVED)) ||
-	    (session->security_parameters.entity == GNUTLS_SERVER &&
-	    !(session->internals.hsk_flags & HSK_KEY_SHARE_SENT))) {
-
-		if ((session->internals.hsk_flags & HSK_PSK_SELECTED) &&
-		    (session->internals.hsk_flags & HSK_PSK_KE_MODE_PSK)) {
-			null_key = 1;
-		}
+	if (session->internals.hsk_flags & HSK_PSK_SELECTED) {
+		if (session->security_parameters.entity == GNUTLS_CLIENT)
+			null_key = !(session->internals.hsk_flags & HSK_KEY_SHARE_RECEIVED);
+		else
+			null_key = session->internals.psk_ke_mode == PSK_KE;
 	}
 
 	if (null_key) {

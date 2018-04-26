@@ -508,7 +508,7 @@ key_share_recv_params(gnutls_session_t session,
 
 		/* if we do PSK without DH ignore that share */
 		if ((session->internals.hsk_flags & HSK_PSK_SELECTED) &&
-		    (session->internals.hsk_flags & HSK_PSK_KE_MODE_PSK)) {
+		    session->internals.psk_ke_mode == PSK_KE) {
 			reset_cand_groups(session);
 			return 0;
 		}
@@ -732,7 +732,7 @@ key_share_send_params(gnutls_session_t session,
 		} else {
 			/* if we are negotiating PSK without DH, do not send a key share */
 			if ((session->internals.hsk_flags & HSK_PSK_SELECTED) &&
-			    (session->internals.hsk_flags & HSK_PSK_KE_MODE_PSK))
+			    session->internals.psk_ke_mode == PSK_KE)
 				return gnutls_assert_val(0);
 
 			group = get_group(session);

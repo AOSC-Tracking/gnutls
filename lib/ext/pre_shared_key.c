@@ -31,6 +31,32 @@
 #include <assert.h>
 
 static int
+select_ke_mode(gnutls_session_t session, uint8_t ke_modes[2], unsigned ke_modes_len)
+{
+	bool have_dhpsk = memchr(ke_modes, PSK_DHE_KE, ke_modes_len) != NULL;
+	bool have_psk = memchr(ke_modes, PSK_KE, ke_modes_len) != NULL;
+	unsigned i;
+
+	for (i = 0; i < session->internals.priorities->_kx.algorithms; i++) {
+		switch (session->internals.priorities->_kx.priority[i]) {
+		case GNUTLS_KX_PSK:
+			if (have_psk)
+				return PSK_KE;
+			break;
+		case GNUTLS_KX_DHE_PSK:
+		case GNUTLS_KX_ECDHE_PSK:
+			if (have_dhpsk)
+				return PSK_DHE_KE;
+			break;
+		default:
+			break;
+		}
+	}
+
+	return gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
+}
+
+static int
 compute_binder_key(const mac_entry_st *prf,
 		const uint8_t *key, size_t keylen,
 		void *out)
@@ -357,7 +383,14 @@ static int server_recv_params(gnutls_session_t session,
 		goto fail;
 	}
 
-	if (session->internals.hsk_flags & HSK_PSK_KE_MODE_DHE_PSK)
+	ret = select_ke_mode(session, session->internals.psk_ke_modes, session->internals.psk_ke_modes_size);
+	if (ret < 0) {
+		gnutls_assert();
+		goto fail;
+	}
+
+	session->internals.psk_ke_mode = ret;
+	if (session->internals.psk_ke_mode == PSK_DHE_KE)
 		_gnutls_handshake_log("EXT[%p]: Selected DHE-PSK mode\n", session);
 	else {
 		reset_cand_groups(session);
