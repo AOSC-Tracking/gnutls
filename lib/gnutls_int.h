@@ -1537,4 +1537,11 @@ inline static bool _gnutls_has_negotiate_ctypes(gnutls_session_t session)
 	return session->internals.flags & GNUTLS_ENABLE_CERT_TYPE_NEG;
 }
 
+/* Macros to aide constant time/mem checks */
+#define CONSTCHECK_NOT_ZERO(x) (((0U - (uint32_t)(x)) >> 31) & 1U)
+#define CONSTCHECK_IS_ZERO(x) ((((uint32_t)(x) - 1U) >> 31) & 1U)
+#define CONSTCHECK_LESS_THAN_ZERO(x) (((uint32_t)(x) >> 31) & 1U)
+#define CONSTCHECK_NOT_EQUAL(a, b) \
+    (((0U - ((uint32_t)(a) ^ (uint32_t)(b))) >> 31) & 1U)
+
 #endif				/* GNUTLS_INT_H */
