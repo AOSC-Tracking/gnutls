@@ -679,7 +679,8 @@ _gnutls_pkcs11_privkey_decrypt_data(gnutls_pkcs11_privkey_t key,
 			/* let's try the operation anyway */
 		}
 	}
-
+/* FIXME: constant timeness, assume *plaintext_size size and handle error
+ * instead of double calling pkcs11_decrypt() */
 	/* Work out how long the plaintext must be: */
 	rv = pkcs11_decrypt(key->sinfo.module, key->sinfo.pks, ciphertext->data,
 			    ciphertext->size, NULL, &siglen);
