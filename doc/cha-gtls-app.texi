@@ -814,6 +814,7 @@ remaining until the next retransmission, or better the time until
 @menu
 * Asynchronous operation::
 * Reducing round-trips::
+* Zero-roundtrip mode::
 * DTLS sessions::
 * DTLS and SCTP::
 @end menu
@@ -914,6 +915,40 @@ start, is part of protocol design with no known security implications.
 It can be enabled by setting the @acronym{GNUTLS_ENABLE_EARLY_START} on
 @funcref{gnutls_init}, and the @funcref{gnutls_handshake} function will
 return early, allowing the server to send data earlier.
+
+
+@node Zero-roundtrip mode
+@subsection Zero-roundtrip mode
+
+Under TLS 1.3, when the client has already connected to the server and
+is resuming a session, it can start transmitting application data during
+handshake.  This is called zero round-trip time (0-RTT) mode, and the
+application data sent in this mode is called early data.  The client can
+send early data with @funcref{gnutls_record_send_early_data}.  The
+client should call this function before calling
+@funcref{gnutls_handshake} and after calling
+@funcref{gnutls_session_set_data}.
+
+Note, however, that early data has weaker security properties than
+normal application data sent after handshake, such as lack of forward
+secrecy, no guarantees of non-replay between connections.  Thus it is
+disabled on the server side by default.  To enable it, set
+@acronym{GNUTLS_ENABLE_EARLY_DATA} on @funcref{gnutls_init}.  This
+option is only effective for server.
+
+The server caches the received early data until it is read.  To set the
+maximum amount ot data to be stored in the cache, use
+@funcref{gnutls_record_set_max_early_data_size}.  After receiving an
+EndOfEarlyData handshake message, the server can retrieve the received
+data with @funcref{gnutls_record_recv_early_data}.  You can call the
+function either after the handshake is complete, or through a handshake
+hook (@funcref{gnutls_handshake_set_hook_function}).
+
+On the client side, to check whether the sent early data was accepted by
+the server, use @funcref{gnutls_session_get_flags} and compare the
+result with @acronym{GNUTLS_SFLAGS_EARLY_DATA}.  Similarly, on the
+server side, the same function and the same flag can be used to check
+whether it has actually accepted early data.
 
 
 @node DTLS sessions
@@ -1637,6 +1672,8 @@ static int
 handshake_hook_func(gnutls_session_t session, unsigned int htype,
                     unsigned when, unsigned int incoming, const gnutls_datum_t *msg)
 @{
+    int ret;
+
     assert(htype == GNUTLS_HANDSHAKE_CLIENT_HELLO);
     assert(when == GNUTLS_HOOK_PRE);
 
@@ -1645,6 +1682,8 @@ handshake_hook_func(gnutls_session_t session, unsigned int htype,
     assert(ret >= 0);
 
     gnutls_credentials_set(session, GNUTLS_CRD_CERTIFICATE, cred);
+
+    return ret;
 @}
 
 int main()
