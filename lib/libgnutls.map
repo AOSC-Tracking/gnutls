@@ -1284,6 +1284,10 @@ GNUTLS_3_6_8
 	gnutls_ffdhe_4096_group_q;
 	gnutls_ffdhe_6144_group_q;
 	gnutls_ffdhe_8192_group_q;
+	gnutls_psk_set_client_credentials2;
+	gnutls_psk_server_get_username2;
+	gnutls_psk_set_server_credentials_function2;
+	gnutls_psk_set_client_credentials_function2;
 } GNUTLS_3_6_6;
 
 GNUTLS_3_6_9
@@ -1399,4 +1403,5 @@ GNUTLS_PRIVATE_3_4 {
 	_gnutls_buffer_unescape;
 	_gnutls_buffer_pop_datum;
 	_gnutls_buffer_clear;
+	_gnutls_copy_psk_username;
 } GNUTLS_3_4;
