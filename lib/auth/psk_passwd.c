@@ -97,8 +97,10 @@ static int username_matches(const gnutls_datum_t *username,
 			return gnutls_assert_val(retval);
 
 		if (hex_username.size != username->size)
-			return -1;
-		retval = memcmp(username->data, hex_username.data, username->size);
+			retval = -1;
+		else
+			retval = memcmp(username->data, hex_username.data, username->size);
+
 		_gnutls_free_datum(&hex_username);
 	} else {
 		retval = strncmp((const char *) username->data, line, MAX(i, username->size));
