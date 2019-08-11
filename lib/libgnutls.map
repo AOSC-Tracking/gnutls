@@ -1284,10 +1284,6 @@ GNUTLS_3_6_8
 	gnutls_ffdhe_4096_group_q;
 	gnutls_ffdhe_6144_group_q;
 	gnutls_ffdhe_8192_group_q;
-	gnutls_psk_set_client_credentials2;
-	gnutls_psk_server_get_username2;
-	gnutls_psk_set_server_credentials_function2;
-	gnutls_psk_set_client_credentials_function2;
 } GNUTLS_3_6_6;
 
 GNUTLS_3_6_9
@@ -1303,6 +1299,10 @@ GNUTLS_3_6_10
  global:
 	gnutls_aead_cipher_encryptv2;
 	gnutls_aead_cipher_decryptv2;
+	gnutls_psk_set_client_credentials2;
+	gnutls_psk_server_get_username2;
+	gnutls_psk_set_server_credentials_function2;
+	gnutls_psk_set_client_credentials_function2;
 } GNUTLS_3_6_9;
 
 GNUTLS_FIPS140_3_4 {

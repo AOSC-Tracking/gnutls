@@ -438,13 +438,13 @@ void run_dhtest_ok(const char *prio, const gnutls_datum_t *user, const gnutls_da
 void doit(void)
 {
 	char hexuser[] = { 0xde, 0xad, 0xbe, 0xef },
-			nulluser1 = 0,
+			nulluser1[] = { 0 },
 			nulluser2[] = { 0, 0, 0xaa, 0 };
 	const gnutls_datum_t user_jas = { (void *) "jas", strlen("jas") };
 	const gnutls_datum_t user_unknown = { (void *) "unknown", strlen("unknown") };
 	const gnutls_datum_t user_nonhex = { (void *) "non-hex", strlen("non-hex") };
 	const gnutls_datum_t user_hex = { (void *) hexuser, sizeof(hexuser) };
-	const gnutls_datum_t user_null_1 = { (void *) &nulluser1, sizeof(char) };
+	const gnutls_datum_t user_null_1 = { (void *) nulluser1, sizeof(nulluser1) };
 	const gnutls_datum_t user_null_2 = { (void *) nulluser2, sizeof(nulluser2) };
 	const gnutls_datum_t key = { (void *) "9e32cf7786321a828ef7668f09fb35db", 32 };
 	const gnutls_datum_t wrong_key = { (void *) "9e31cf7786321a828ef7668f09fb35db", 32 };
