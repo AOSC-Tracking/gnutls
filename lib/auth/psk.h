@@ -61,7 +61,7 @@ typedef struct gnutls_psk_server_credentials_st {
 /* these structures should not use allocated data */
 typedef struct psk_auth_info_st {
 	char username[MAX_USERNAME_SIZE + 1];
-	uint16_t len;
+	uint16_t username_len;
 	dh_info_st dh;
 	char hint[MAX_USERNAME_SIZE + 1];
 } *psk_auth_info_t;
@@ -71,10 +71,10 @@ typedef struct psk_auth_info_st psk_auth_info_st;
 inline static
 void _gnutls_copy_psk_username(psk_auth_info_t info, const gnutls_datum_t *username)
 {
-	assert(sizeof(info->username) >= username->size);
+	assert(sizeof(info->username) > username->size);
 	memcpy(info->username, username->data, username->size);
 	info->username[username->size] = 0;
-	info->len = username->size;
+	info->username_len = username->size;
 }
 
 #ifdef ENABLE_PSK

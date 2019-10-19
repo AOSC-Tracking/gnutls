@@ -469,7 +469,7 @@ const char *gnutls_psk_server_get_username(gnutls_session_t session)
 	if (info == NULL)
 		return NULL;
 
-	if (info->username[0] != 0 && !_gnutls_has_embedded_null(info->username, info->len))
+	if (info->username[0] != 0 && !_gnutls_has_embedded_null(info->username, info->username_len))
 		return info->username;
 
 	return NULL;
@@ -478,7 +478,7 @@ const char *gnutls_psk_server_get_username(gnutls_session_t session)
 /**
  * gnutls_psk_server_get_username2:
  * @session: is a gnutls session
- * @out: an empty gnutls datum
+ * @out: a datum that will be filled in by this function
  *
  * Return a pointer to the username of the peer in the supplied datum. Does not
  * need to be null-terminated.
@@ -500,9 +500,9 @@ int gnutls_psk_server_get_username2(gnutls_session_t session, gnutls_datum_t *ou
 	if (info == NULL)
 		return GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE;
 
-	if (info->len > 0) {
+	if (info->username_len > 0) {
 		out->data = (unsigned char *) info->username;
-		out->size = info->len;
+		out->size = info->username_len;
 		return 0;
 	}
 
