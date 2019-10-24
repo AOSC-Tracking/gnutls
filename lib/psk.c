@@ -451,7 +451,8 @@ gnutls_psk_set_client_credentials_function2(gnutls_psk_client_credentials_t cred
  * This should only be called in case of PSK authentication and in
  * case of a server.
  *
- * The returned pointer is internally managed by GnuTLS and must not be freed by the caller.
+ * The returned pointer should be considered constant (do not free) and valid 
+ * for the lifetime of the session.
  *
  * This function will return %NULL if the username has embedded NULL bytes.
  * In that case, gnutls_psk_server_get_username2() should be used to retrieve the username.
@@ -486,11 +487,12 @@ const char *gnutls_psk_server_get_username(gnutls_session_t session)
  * This should only be called in case of PSK authentication and in
  * case of a server.
  *
- * The returned pointer is internally managed by GnuTLS and must not be freed by the caller.
+ * The returned pointer should be considered constant (do not free) and valid 
+ * for the lifetime of the session.
  *
  * Returns: %GNUTLS_E_SUCCESS, or a negative value in case of an error.
  **/
-int gnutls_psk_server_get_username2(gnutls_session_t session, gnutls_datum_t *out)
+int gnutls_psk_server_get_username2(gnutls_session_t session, gnutls_datum_t *username)
 {
 	psk_auth_info_t info;
 
@@ -501,8 +503,8 @@ int gnutls_psk_server_get_username2(gnutls_session_t session, gnutls_datum_t *ou
 		return GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE;
 
 	if (info->username_len > 0) {
-		out->data = (unsigned char *) info->username;
-		out->size = info->username_len;
+		username->data = (unsigned char *) info->username;
+		username->size = info->username_len;
 		return 0;
 	}
 
