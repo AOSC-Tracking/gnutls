@@ -75,7 +75,7 @@ static int pwd_put_values(gnutls_datum_t * psk, char *str)
 	return 0;
 }
 
-static int username_matches(const gnutls_datum_t *username,
+static bool username_matches(const gnutls_datum_t *username,
 			    const char *line, size_t line_size)
 {
 	int retval;
@@ -96,17 +96,17 @@ static int username_matches(const gnutls_datum_t *username,
 		if ((retval = gnutls_hex_decode2(&hexline, &hex_username)) < 0)
 			return gnutls_assert_val(retval);
 
-		if (hex_username.size != username->size)
-			retval = -1;
-		else
+		if (hex_username.size == username->size)
 			retval = memcmp(username->data, hex_username.data, username->size);
+		else
+			retval = -1;
 
 		_gnutls_free_datum(&hex_username);
 	} else {
 		retval = strncmp((const char *) username->data, line, MAX(i, username->size));
 	}
 
-	return retval;
+	return (retval == 0);
 }
 
 
@@ -198,7 +198,7 @@ _gnutls_psk_pwd_find_entry(gnutls_session_t session,
 	}
 
 	while (getline(&line, &line_size, fd) > 0) {
-		if (username_matches(&username_datum, line, line_size) == 0) {
+		if (username_matches(&username_datum, line, line_size)) {
 			ret = pwd_put_values(psk, line);
 			if (ret < 0) {
 				gnutls_assert();

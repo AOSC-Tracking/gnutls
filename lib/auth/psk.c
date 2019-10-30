@@ -233,7 +233,7 @@ _gnutls_proc_psk_client_kx(gnutls_session_t session, uint8_t * data,
 	_gnutls_copy_psk_username(info, &username);
 
 	ret =
-	    _gnutls_psk_pwd_find_entry(session, info->username, info->len, &psk_key);
+	    _gnutls_psk_pwd_find_entry(session, info->username, info->username_len, &psk_key);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 

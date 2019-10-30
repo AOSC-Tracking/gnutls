@@ -50,7 +50,7 @@ int _gnutls_check_id_for_change(gnutls_session_t session)
 	cred_type = gnutls_auth_get_type(session);
 	if (cred_type == GNUTLS_CRD_PSK || cred_type == GNUTLS_CRD_SRP) {
 		const char *username = NULL;
-		uint16_t username_length;
+		size_t username_length;
 
 		if (cred_type == GNUTLS_CRD_PSK) {
 			psk_auth_info_t ai;
@@ -60,7 +60,7 @@ int _gnutls_check_id_for_change(gnutls_session_t session)
 				return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 
 			username = ai->username;
-			username_length = ai->len;
+			username_length = ai->username_len;
 #ifdef ENABLE_SRP
 		} else {
 			srp_server_auth_info_t ai = _gnutls_get_auth_info(session, GNUTLS_CRD_SRP);

@@ -1399,5 +1399,10 @@ GNUTLS_PRIVATE_3_4 {
 	_gnutls_iov_iter_init;
 	_gnutls_iov_iter_next;
 	_gnutls_iov_iter_sync;
+	# needed by tests/buffer:
+	_gnutls_buffer_unescape;
+	_gnutls_buffer_pop_datum;
+	_gnutls_buffer_clear;
 	_gnutls_copy_psk_auth_info;
+	_gnutls_copy_psk_username;
 } GNUTLS_3_4;
