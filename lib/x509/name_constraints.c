@@ -94,12 +94,6 @@ static unsigned is_nc_empty(struct gnutls_name_constraints_st* nc, unsigned type
 static int validate_name_constraints_node(gnutls_x509_subject_alt_name_t type,
 					  const gnutls_datum_t* name)
 {
-	if (type != GNUTLS_SAN_DNSNAME && type != GNUTLS_SAN_RFC822NAME &&
-		type != GNUTLS_SAN_DN && type != GNUTLS_SAN_URI &&
-		type != GNUTLS_SAN_IPADDRESS) {
-		return gnutls_assert_val(GNUTLS_E_X509_UNKNOWN_SAN);
-	}
-
 	if (type == GNUTLS_SAN_IPADDRESS) {
 		if (name->size != 8 && name->size != 32)
 			return gnutls_assert_val(GNUTLS_E_ILLEGAL_PARAMETER);
