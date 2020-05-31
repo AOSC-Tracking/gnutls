@@ -1039,17 +1039,11 @@ static int try_resume(socket_st * hd)
 		socket_flags |= SOCKET_FLAG_UDP;
 
 	if (HAVE_OPT(EARLYDATA)) {
-		FILE *fp;
-		size_t size;
-
-		fp = fopen(OPT_ARG(EARLYDATA), "r");
-		if (fp == NULL) {
+		ret = gnutls_load_file(OPT_ARG(EARLYDATA), &edata);
+		if (ret < 0) {
 			fprintf(stderr, "could not open %s\n", OPT_ARG(EARLYDATA));
 			exit(1);
 		}
-		edata.data = (void *) fread_file(fp, 0, &size);
-		edata.size = size;
-		fclose(fp);
 	}
 
 	socket_open3(hd, hostname, service, OPT_ARG(STARTTLS_PROTO),

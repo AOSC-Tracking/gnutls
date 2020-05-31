@@ -327,7 +327,6 @@ gnutls_x509_trust_list_add_trust_file(gnutls_x509_trust_list_t list,
 {
 	gnutls_datum_t cas = { NULL, 0 };
 	gnutls_datum_t crls = { NULL, 0 };
-	size_t size;
 	int ret;
 
 	if (ca_file != NULL) {
@@ -358,22 +357,20 @@ gnutls_x509_trust_list_add_trust_file(gnutls_x509_trust_list_t list,
 		} else
 #endif
 		{
-			cas.data = (void *) read_file(ca_file, RF_BINARY, &size);
-			if (cas.data == NULL) {
+			ret = gnutls_load_file(ca_file, &cas);
+			if (ret < 0) {
 				gnutls_assert();
 				return GNUTLS_E_FILE_ERROR;
 			}
-			cas.size = size;
 		}
 	}
 
 	if (crl_file) {
-		crls.data = (void *) read_file(crl_file, RF_BINARY, &size);
-		if (crls.data == NULL) {
+		ret = gnutls_load_file(crl_file, &crls);
+		if (ret < 0) {
 			gnutls_assert();
 			return GNUTLS_E_FILE_ERROR;
 		}
-		crls.size = size;
 	}
 
 	ret =
@@ -540,7 +537,6 @@ gnutls_x509_trust_list_remove_trust_file(gnutls_x509_trust_list_t list,
 					 gnutls_x509_crt_fmt_t type)
 {
 	gnutls_datum_t cas = { NULL, 0 };
-	size_t size;
 	int ret;
 
 #ifdef ENABLE_PKCS11
@@ -553,12 +549,11 @@ gnutls_x509_trust_list_remove_trust_file(gnutls_x509_trust_list_t list,
 	} else
 #endif
 	{
-		cas.data = (void *) read_file(ca_file, RF_BINARY, &size);
-		if (cas.data == NULL) {
+		ret = gnutls_load_file(ca_file, &cas);
+		if (ret < 0) {
 			gnutls_assert();
 			return GNUTLS_E_FILE_ERROR;
 		}
-		cas.size = size;
 	}
 
 	ret = gnutls_x509_trust_list_remove_trust_mem(list, &cas, type);

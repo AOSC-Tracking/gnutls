@@ -107,6 +107,35 @@ FILE *safe_open_rw(const char *file, int privkey_op)
 	return fh;
 }
 
+void load_input(const char *file, gnutls_datum_t *dat)
+{
+	int rc = 0;
+	struct stat st;
+
+	if (file && stat(file, &st) == 0 && S_ISREG(st.st_mode))
+		rc = gnutls_load_file(file, dat);
+	else {
+		FILE *fp = file ? fopen(file, "rb") : stdin;
+		size_t size;
+		dat->data = fp ? (void *) fread_file(fp, 0, &size) : NULL;
+		if (dat->data)
+			dat->size = size;
+		else
+			rc = GNUTLS_E_FILE_ERROR;
+		if (file && fp != NULL)
+			fclose(fp);
+	}
+
+	if (rc < 0) {
+		fprintf(stderr, "error reading %s\n",
+			file ? file : "standard input");
+		app_exit(1);
+	}
+
+	/* XXX: ick.  "action at a distance" to size lbuffer */
+	fix_lbuffer(2*dat->size);
+}
+
 gnutls_datum_t *load_secret_key(int mand, common_info_st * info)
 {
 	static char raw_key[64];
@@ -257,7 +286,6 @@ gnutls_privkey_t load_private_key(int mand, common_info_st * info)
 {
 	gnutls_privkey_t key;
 	gnutls_datum_t dat;
-	size_t size;
 
 	if (!info->privkey && !mand)
 		return NULL;
@@ -270,10 +298,7 @@ gnutls_privkey_t load_private_key(int mand, common_info_st * info)
 	if (gnutls_url_is_supported(info->privkey) != 0)
 		return _load_url_privkey(info->privkey);
 
-	dat.data = (void *) read_file(info->privkey, RF_BINARY, &size);
-	dat.size = size;
-
-	if (!dat.data) {
+	if (gnutls_load_file(info->privkey, &dat) < 0) {
 		fprintf(stderr, "error reading file at --load-privkey: %s\n",
 			info->privkey);
 		app_exit(1);
@@ -295,7 +320,6 @@ load_x509_private_key(int mand, common_info_st * info)
 	gnutls_x509_privkey_t key;
 	int ret;
 	gnutls_datum_t dat;
-	size_t size;
 	unsigned int flags = 0;
 	const char *pass;
 
@@ -313,10 +337,8 @@ load_x509_private_key(int mand, common_info_st * info)
 		app_exit(1);
 	}
 
-	dat.data = (void *) read_file(info->privkey, RF_BINARY, &size);
-	dat.size = size;
-
-	if (!dat.data) {
+	ret = gnutls_load_file(info->privkey, &dat);
+	if (ret < 0) {
 		fprintf(stderr, "error reading file at --load-privkey: %s\n",
 			info->privkey);
 		app_exit(1);
@@ -508,7 +530,6 @@ gnutls_x509_crq_t load_request(common_info_st * info)
 	gnutls_x509_crq_t crq;
 	int ret;
 	gnutls_datum_t dat;
-	size_t size;
 
 	if (!info->request)
 		return NULL;
@@ -519,23 +540,21 @@ gnutls_x509_crq_t load_request(common_info_st * info)
 		app_exit(1);
 	}
 
-	dat.data = (void *) read_file(info->request, RF_BINARY, &size);
-	dat.size = size;
-
-	if (!dat.data) {
+	ret = gnutls_load_file(info->request, &dat);
+	if (ret < 0) {
 		fprintf(stderr, "error reading file at --load-request: %s\n",
 			info->request);
 		app_exit(1);
 	}
 
 	ret = gnutls_x509_crq_import(crq, &dat, info->incert_format);
+	free(dat.data);
 	if (ret == GNUTLS_E_BASE64_UNEXPECTED_HEADER_ERROR) {
 		fprintf(stderr,
 			"import error: could not find a valid PEM header\n");
 		app_exit(1);
 	}
 
-	free(dat.data);
 	if (ret < 0) {
 		fprintf(stderr, "error importing certificate request: %s: %s\n",
 			info->request, gnutls_strerror(ret));
@@ -550,7 +569,6 @@ gnutls_privkey_t load_ca_private_key(common_info_st * info)
 {
 	gnutls_privkey_t key;
 	gnutls_datum_t dat;
-	size_t size;
 
 	if (info->ca_privkey == NULL) {
 		fprintf(stderr, "missing --load-ca-privkey\n");
@@ -560,10 +578,7 @@ gnutls_privkey_t load_ca_private_key(common_info_st * info)
 	if (gnutls_url_is_supported(info->ca_privkey) != 0)
 		return _load_url_privkey(info->ca_privkey);
 
-	dat.data = (void *) read_file(info->ca_privkey, RF_BINARY, &size);
-	dat.size = size;
-
-	if (!dat.data) {
+	if (gnutls_load_file(info->ca_privkey, &dat) < 0) {
 		fprintf(stderr, "error reading file at --load-ca-privkey: %s\n",
 			info->ca_privkey);
 		app_exit(1);
@@ -583,7 +598,6 @@ gnutls_x509_crt_t load_ca_cert(unsigned mand, common_info_st * info)
 	gnutls_x509_crt_t crt;
 	int ret;
 	gnutls_datum_t dat;
-	size_t size;
 
 	if (mand == 0 && info->ca == NULL) {
 		return NULL;
@@ -610,10 +624,8 @@ gnutls_x509_crt_t load_ca_cert(unsigned mand, common_info_st * info)
 		return crt;
 	}
 
-	dat.data = (void *) read_file(info->ca, RF_BINARY, &size);
-	dat.size = size;
-
-	if (!dat.data) {
+	ret = gnutls_load_file(info->ca, &dat);
+	if (ret < 0) {
 		fprintf(stderr, "error reading file at --load-ca-certificate: %s\n",
 			info->ca);
 		app_exit(1);
@@ -638,7 +650,6 @@ gnutls_pubkey_t load_pubkey(int mand, common_info_st * info)
 	gnutls_pubkey_t key;
 	int ret;
 	gnutls_datum_t dat;
-	size_t size;
 
 	if (!info->pubkey && !mand)
 		return NULL;
@@ -657,10 +668,8 @@ gnutls_pubkey_t load_pubkey(int mand, common_info_st * info)
 		app_exit(1);
 	}
 
-	dat.data = (void *) read_file(info->pubkey, RF_BINARY, &size);
-	dat.size = size;
-
-	if (!dat.data) {
+	ret = gnutls_load_file(info->pubkey, &dat);
+	if (ret < 0) {
 		fprintf(stderr, "error reading file at --load-pubkey: %s\n", info->pubkey);
 		app_exit(1);
 	}
@@ -1054,7 +1063,7 @@ print_dh_info(FILE * outfile, gnutls_datum_t * p, gnutls_datum_t * g,
 }
 
 static
-int import_dsa_dh(gnutls_dh_params_t dh_params, gnutls_datum_t *params, gnutls_x509_crt_fmt_t format)
+int import_dsa_dh(gnutls_dh_params_t dh_params, const gnutls_datum_t *params, gnutls_x509_crt_fmt_t format)
 {
 	gnutls_x509_privkey_t pkey;
 	int ret;
@@ -1074,10 +1083,8 @@ int import_dsa_dh(gnutls_dh_params_t dh_params, gnutls_datum_t *params, gnutls_x
 	return ret;
 }
 
-void dh_info(FILE * infile, FILE * outfile, common_info_st * ci)
+void dh_info(const gnutls_datum_t *params, FILE * outfile, common_info_st * ci)
 {
-	gnutls_datum_t params;
-	size_t size;
 	int ret, ret2;
 	gnutls_dh_params_t dh_params;
 	gnutls_datum_t p, g;
@@ -1090,20 +1097,12 @@ void dh_info(FILE * infile, FILE * outfile, common_info_st * ci)
 		app_exit(1);
 	}
 
-	params.data = (void *) fread_file(infile, 0, &size);
-	params.size = size;
-
-	if (params.data == NULL) {
-		fprintf(stderr, "Could not read input\n");
-		app_exit(1);
-	}
-
 	ret =
-	    gnutls_dh_params_import_pkcs3(dh_params, &params,
+	    gnutls_dh_params_import_pkcs3(dh_params, params,
 					  ci->incert_format);
 	if (ret < 0) {
 		/* Try DSA */
-		ret2 = import_dsa_dh(dh_params, &params, ci->incert_format);
+		ret2 = import_dsa_dh(dh_params, params, ci->incert_format);
 		if (ret2 < 0) {
 			fprintf(stderr, "Error parsing dh params: %s\n",
 				gnutls_strerror(ret));
@@ -1338,6 +1337,8 @@ static void privkey_info_int(FILE *outfile, common_info_st * cinfo,
 		}
 	}
 
+	fix_lbuffer(0);
+
 	size = lbuffer_size;
 	ret = gnutls_x509_privkey_get_seed(key, &dig, lbuffer, &size);
 	if (ret >= 0) {
@@ -1387,6 +1388,8 @@ print_private_key(FILE *outfile, common_info_st * cinfo, gnutls_x509_privkey_t k
 	/* Only print private key parameters when an unencrypted
 	 * format is used */
 	switch_to_pkcs8_when_needed(cinfo, key, gnutls_x509_privkey_get_pk_algorithm(key));
+
+	fix_lbuffer(0);
 
 	if (!cinfo->pkcs8) {
 

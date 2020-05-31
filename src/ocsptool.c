@@ -45,7 +45,7 @@
 FILE *outfile;
 static unsigned int incert_format, outcert_format;
 static const char *outfile_name = NULL; /* to delete on exit */
-FILE *infile;
+static const char *infile_name = NULL;
 static unsigned int encoding;
 unsigned int verbose = 0;
 static unsigned int vflags = 0;
@@ -89,25 +89,16 @@ static void request_info(void)
 	gnutls_ocsp_req_t req;
 	int ret;
 	gnutls_datum_t dat, rbuf;
-	size_t size;
+	const char *file_name = HAVE_OPT(LOAD_REQUEST)
+			      ? OPT_ARG(LOAD_REQUEST)
+			      : infile_name;
+	load_input(file_name, &dat);
 
 	ret = gnutls_ocsp_req_init(&req);
 	if (ret < 0) {
 		fprintf(stderr, "ocsp_req_init: %s\n", gnutls_strerror(ret));
 		app_exit(1);
 	}
-
-	if (HAVE_OPT(LOAD_REQUEST))
-		dat.data =
-		    (void *) read_file(OPT_ARG(LOAD_REQUEST), RF_BINARY, &size);
-	else
-		dat.data = (void *) fread_file(infile, 0, &size);
-	if (dat.data == NULL) {
-		fprintf(stderr, "error reading request\n");
-		app_exit(1);
-	}
-	dat.size = size;
-
 
 	ret = gnutls_ocsp_req_import(req, &dat);
 	free(dat.data);
@@ -231,18 +222,10 @@ static void _response_info(const gnutls_datum_t * data, unsigned force_print)
 static void response_info(void)
 {
 	gnutls_datum_t dat;
-	size_t size;
-
-	if (HAVE_OPT(LOAD_RESPONSE))
-		dat.data =
-		    (void *) read_file(OPT_ARG(LOAD_RESPONSE), RF_BINARY, &size);
-	else
-		dat.data = (void *) fread_file(infile, 0, &size);
-	if (dat.data == NULL) {
-		fprintf(stderr, "error reading response\n");
-		app_exit(1);
-	}
-	dat.size = size;
+	const char *file_name = HAVE_OPT(LOAD_RESPONSE)
+			      ? OPT_ARG(LOAD_RESPONSE)
+			      : infile_name;
+	load_input(file_name, &dat);
 
 	_response_info(&dat, 0);
 
@@ -290,7 +273,6 @@ static int _verify_response(gnutls_datum_t * data, gnutls_datum_t * nonce,
 {
 	gnutls_ocsp_resp_t resp;
 	int ret;
-	size_t size;
 	gnutls_x509_crt_t *x509_ca_list = NULL;
 	gnutls_x509_trust_list_t list;
 	unsigned int x509_ncas = 0;
@@ -345,14 +327,12 @@ static int _verify_response(gnutls_datum_t * data, gnutls_datum_t * nonce,
 	}
 
 	if (HAVE_OPT(LOAD_TRUST)) {
-		dat.data =
-		    (void *) read_file(OPT_ARG(LOAD_TRUST), RF_BINARY, &size);
-		if (dat.data == NULL) {
+		ret = gnutls_load_file(OPT_ARG(LOAD_TRUST), &dat);
+		if (ret < 0) {
 			fprintf(stderr, "error reading --load-trust: %s\n",
 				OPT_ARG(LOAD_TRUST));
 			app_exit(1);
 		}
-		dat.size = size;
 
 		ret = gnutls_x509_trust_list_init(&list, 0);
 		if (ret < 0) {
@@ -513,23 +493,15 @@ unsigned load_chain(gnutls_x509_crt_t chain[MAX_CHAIN_SIZE])
 static void verify_response(gnutls_datum_t *nonce)
 {
 	gnutls_datum_t dat;
-	size_t size;
 	gnutls_x509_crt_t signer;
 	common_info_st info;
 	int v;
 	gnutls_x509_crt_t chain[MAX_CHAIN_SIZE];
 	unsigned chain_size = 0, i;
-
-	if (HAVE_OPT(LOAD_RESPONSE))
-		dat.data =
-		    (void *) read_file(OPT_ARG(LOAD_RESPONSE), RF_BINARY, &size);
-	else
-		dat.data = (void *) fread_file(infile, 0, &size);
-	if (dat.data == NULL) {
-		fprintf(stderr, "error reading response\n");
-		app_exit(1);
-	}
-	dat.size = size;
+	const char *file_name = HAVE_OPT(LOAD_RESPONSE)
+			      ? OPT_ARG(LOAD_RESPONSE)
+			      : infile_name;
+	load_input(file_name, &dat);
 
 	if (HAVE_OPT(LOAD_CHAIN)) {
 		chain_size = load_chain(chain);
@@ -685,14 +657,8 @@ int main(int argc, char **argv)
 	} else
 		outfile = stdout;
 
-	if (HAVE_OPT(INFILE)) {
-		infile = fopen(OPT_ARG(INFILE), "rb");
-		if (infile == NULL) {
-			fprintf(stderr, "%s\n", OPT_ARG(INFILE));
-			app_exit(1);
-		}
-	} else
-		infile = stdin;
+	if (HAVE_OPT(INFILE))
+		infile_name = OPT_ARG(INFILE);
 
 	if (ENABLED_OPT(INDER))
 		encoding = GNUTLS_X509_FMT_DER;
@@ -717,8 +683,6 @@ int main(int argc, char **argv)
 		USAGE(1);
 	}
 
-	if (infile != stdin)
-		fclose(infile);
 	gnutls_global_deinit();
 
 	return 0;

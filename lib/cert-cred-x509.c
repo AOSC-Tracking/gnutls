@@ -1459,13 +1459,10 @@ int
     (gnutls_certificate_credentials_t res, const char *pkcs12file,
      gnutls_x509_crt_fmt_t type, const char *password) {
 	gnutls_datum_t p12blob;
-	size_t size;
 	int ret;
 
-	p12blob.data = (void *) read_file(pkcs12file, RF_BINARY | RF_SENSITIVE,
-					  &size);
-	p12blob.size = (unsigned int) size;
-	if (p12blob.data == NULL) {
+	ret = gnutls_load_file(pkcs12file, &p12blob);
+	if (ret < 0) {
 		gnutls_assert();
 		return GNUTLS_E_FILE_ERROR;
 	}
