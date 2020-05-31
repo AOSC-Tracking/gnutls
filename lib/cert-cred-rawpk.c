@@ -105,8 +105,7 @@ int gnutls_certificate_set_rawpk_key_mem(gnutls_certificate_credentials_t cred,
 
 	/* Import our private key. This function does all the necessary
 	 * inits, checks and imports. */
-	ret = _gnutls_read_key_mem(cred, pkey->data, pkey->size,
-				format, pass, flags, &privkey);
+	ret = _gnutls_read_key_datum(cred, pkey, format, pass, flags, &privkey);
 	if (ret < 0) {
 		return gnutls_assert_val(ret);
 	}
