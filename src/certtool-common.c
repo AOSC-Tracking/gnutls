@@ -716,8 +716,10 @@ static const char *bits_to_sp(gnutls_pk_algorithm_t pk, unsigned int bits)
 	if (s == GNUTLS_SEC_PARAM_UNKNOWN) {
 		return gnutls_sec_param_get_name(GNUTLS_SEC_PARAM_MEDIUM);
 	}
-
-	return gnutls_sec_param_get_name(s);
+	if (gnutls_sec_param_to_pk_bits(pk, s) == bits) {
+		return gnutls_sec_param_get_name(s);
+	}
+	return NULL;
 }
 
 int
@@ -728,12 +730,14 @@ get_bits(gnutls_pk_algorithm_t key_type, int info_bits,
 
 	if (info_bits != 0) {
 		static int warned = 0;
+		const char *sp;
 
-		if (warned == 0 && warn != 0 && GNUTLS_BITS_ARE_CURVE(info_bits)==0) {
+		if (!warned && warn && GNUTLS_BITS_ARE_CURVE(info_bits) == 0 &&
+		    (sp = bits_to_sp(key_type, info_bits))) {
 			warned = 1;
 			fprintf(stderr,
 				"** Note: You may use '--sec-param %s' instead of '--bits %d'\n",
-				bits_to_sp(key_type, info_bits), info_bits);
+				sp, info_bits);
 		}
 		bits = info_bits;
 	} else {
