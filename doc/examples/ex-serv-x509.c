@@ -22,7 +22,7 @@
 #define CRLFILE "crl.pem"
 
 #define CHECK(x) assert((x)>=0)
-#define LOOP_CHECK(rval, cmd) \
+#define RETRYING(rval, cmd) \
         do { \
                 rval = cmd; \
         } while(rval == GNUTLS_E_AGAIN || rval == GNUTLS_E_INTERRUPTED)
@@ -45,7 +45,7 @@
 int main(void)
 {
         int listen_sd;
-        int sd, ret;
+        int sd, ret, ret_read;
         gnutls_certificate_credentials_t x509_cred;
         gnutls_priority_t priority_cache;
         struct sockaddr_in sa_serv;
@@ -67,7 +67,7 @@ int main(void)
         CHECK(gnutls_certificate_set_x509_crl_file(x509_cred, CRLFILE,
                                                    GNUTLS_X509_FMT_PEM));
 
-        /* The following code sets the certificate key pair as well as, 
+        /* The following code sets the certificate key pair as well as,
          * an OCSP response which corresponds to it. It is possible
          * to set multiple key-pairs and multiple OCSP status responses
          * (the latter since 3.5.6). See the manual pages of the individual
@@ -141,7 +141,7 @@ int main(void)
 
                 gnutls_transport_set_int(session, sd);
 
-                LOOP_CHECK(ret, gnutls_handshake(session));
+                RETRYING(ret, gnutls_handshake(session));
                 if (ret < 0) {
                         close(sd);
                         gnutls_deinit(session);
@@ -156,35 +156,36 @@ int main(void)
                 /* print_info(session); */
 
                 for (;;) {
-                        LOOP_CHECK(ret, gnutls_record_recv(session, buffer, MAX_BUF));
+                        RETRYING(ret_read,
+                                 gnutls_record_recv(session, buffer, MAX_BUF));
 
-                        if (ret == 0) {
-                                printf
-                                    ("\n- Peer has closed the GnuTLS connection\n");
+                        if (ret_read == 0) {
+                                printf("\n- Peer has closed the connection\n");
                                 break;
-                        } else if (ret < 0
-                                   && gnutls_error_is_fatal(ret) == 0) {
+                        } else if (ret_read < 0
+                                   && gnutls_error_is_fatal(ret_read) == 0) {
                                 fprintf(stderr, "*** Warning: %s\n",
-                                        gnutls_strerror(ret));
-                        } else if (ret < 0) {
+                                        gnutls_strerror(ret_read));
+                        } else if (ret_read < 0) {
                                 fprintf(stderr, "\n*** Received corrupted "
                                         "data(%d). Closing the connection.\n\n",
-                                        ret);
+                                        ret_read);
                                 break;
-                        } else if (ret > 0) {
-                                /* echo data back to the client
-                                 */
-                                CHECK(gnutls_record_send(session, buffer, ret));
+                        } else if (ret_read > 0) {
+                                /* echo data back to the client */
+                                RETRYING(ret, gnutls_record_send(session,
+                                                                 buffer,
+                                                                 ret_read));
+                                assert(ret == ret_read);
                         }
                 }
                 printf("\n");
-                /* do not wait for the peer to close the connection.
-                 */
-                LOOP_CHECK(ret, gnutls_bye(session, GNUTLS_SHUT_WR));
+                /* do not wait for the peer to close the connection. */
+                RETRYING(ret, gnutls_bye(session, GNUTLS_SHUT_WR));
+                CHECK(ret);
 
                 close(sd);
                 gnutls_deinit(session);
-
         }
         close(listen_sd);
 
@@ -194,5 +195,4 @@ int main(void)
         gnutls_global_deinit();
 
         return 0;
-
 }
