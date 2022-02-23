@@ -101,17 +101,20 @@ int _gnutls_find_config_path(char *path, size_t max_size)
 	return 0;
 }
 
+#if defined(ANDROID) || defined(__ANDROID__)
+#define DEFAULT_TRUST_STORE_DIR "/system/etc/security/cacerts/"
+#define DEFAULT_REVOKED_CERTS_DIR "/data/misc/keychain/cacerts-removed/"
+#define DEFAULT_ADDED_CERTS_DIR "/data/misc/keychain/cacerts-added/"
+#endif
+
 #if defined(DEFAULT_TRUST_STORE_DIR) || defined(DEFAULT_TRUST_STORE_FILE) \
-	|| (defined(DEFAULT_TRUST_STORE_PKCS11) && defined(ENABLE_PKCS11)) \
-	|| defined(ANDROID) || defined(__ANDROID__)
+	|| (defined(DEFAULT_TRUST_STORE_PKCS11) && defined(ENABLE_PKCS11))
 
 # include <dirent.h>
 # include <unistd.h>
 
-# if defined(ANDROID) || defined(__ANDROID__)
-#  define DEFAULT_TRUST_STORE_DIR "/system/etc/security/cacerts/"
-
-static int load_revoked_certs(gnutls_x509_trust_list_t list, unsigned type)
+static int load_revoked_certs(gnutls_x509_trust_list_t list,
+		const char *revoked_certs_dir, unsigned type)
 {
 	DIR *dirp;
 	struct dirent *d;
@@ -119,7 +122,7 @@ static int load_revoked_certs(gnutls_x509_trust_list_t list, unsigned type)
 	int r = 0;
 	char path[GNUTLS_PATH_MAX];
 
-	dirp = opendir("/data/misc/keychain/cacerts-removed/");
+	dirp = opendir(revoked_certs_dir);
 	if (dirp != NULL) {
 		do {
 			d = readdir(dirp);
@@ -141,7 +144,6 @@ static int load_revoked_certs(gnutls_x509_trust_list_t list, unsigned type)
 
 	return r;
 }
-# endif
 
 static
 int
@@ -218,12 +220,14 @@ add_system_trust(gnutls_x509_trust_list_t list,
 	}
 #endif
 
-#if defined(ANDROID) || defined(__ANDROID__)
-	ret = load_revoked_certs(list, GNUTLS_X509_FMT_DER);
+#ifdef DEFAULT_REVOKED_CERTS_DIR
+	ret = load_revoked_certs(list, DEFAULT_REVOKED_CERTS_DIR, GNUTLS_X509_FMT_DER);
 	if (ret >= 0)
 		r -= ret;
+#endif
 
-	ret = gnutls_x509_trust_list_add_trust_dir(list, "/data/misc/keychain/cacerts-added/",
+#ifdef DEFAULT_ADDED_CERTS_DIR
+	ret = gnutls_x509_trust_list_add_trust_dir(list, DEFAULT_ADDED_CERTS_DIR,
 		NULL, GNUTLS_X509_FMT_DER, tl_flags, tl_vflags);
 	if (ret >= 0)
 		r += ret;
