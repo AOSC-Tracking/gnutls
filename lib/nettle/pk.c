@@ -598,10 +598,18 @@ _wrap_nettle_pk_encrypt(gnutls_pk_algorithm_t algo,
 		{
 			struct rsa_public_key pub;
 			nettle_random_func *random_func;
+			unsigned int min_bits =
+				_gnutls_get_system_wide_min_rsa_size();
 
 			ret = _rsa_params_to_pubkey(pk_params, &pub);
 			if (ret < 0) {
 				gnutls_assert();
+				goto cleanup;
+			}
+
+			if (unlikely(min_bits > 0 &&
+				     mpz_sizeinbase(pub.n, 2) < MAX(RSA_MINIMUM_N_BITS, min_bits))) {
+				ret = gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 				goto cleanup;
 			}
 
@@ -672,11 +680,20 @@ _wrap_nettle_pk_decrypt(gnutls_pk_algorithm_t algo,
 			size_t length;
 			bigint_t c;
 			nettle_random_func *random_func;
+			unsigned int min_bits =
+				_gnutls_get_system_wide_min_rsa_size();
 
 			_rsa_params_to_privkey(pk_params, &priv);
+
 			ret = _rsa_params_to_pubkey(pk_params, &pub);
 			if (ret < 0) {
 				gnutls_assert();
+				goto cleanup;
+			}
+
+			if (unlikely(min_bits > 0 &&
+				     mpz_sizeinbase(pub.n, 2) < MAX(RSA_MINIMUM_N_BITS, min_bits))) {
+				ret = gnutls_assert_val(GNUTLS_E_INSUFFICIENT_SECURITY);
 				goto cleanup;
 			}
 
@@ -759,6 +776,7 @@ _wrap_nettle_pk_decrypt2(gnutls_pk_algorithm_t algo,
 	uint32_t is_err;
 	int ret;
 	nettle_random_func *random_func;
+	unsigned int min_bits = _gnutls_get_system_wide_min_rsa_size();
 
 	FAIL_IF_LIB_ERROR;
 
@@ -771,6 +789,12 @@ _wrap_nettle_pk_decrypt2(gnutls_pk_algorithm_t algo,
 	ret = _rsa_params_to_pubkey(pk_params, &pub);
 	if (ret < 0) {
 		gnutls_assert();
+		goto fail;
+	}
+
+	if (unlikely(min_bits > 0 &&
+		     mpz_sizeinbase(pub.n, 2) < MAX(RSA_MINIMUM_N_BITS, min_bits))) {
+		ret = gnutls_assert_val(GNUTLS_E_INSUFFICIENT_SECURITY);
 		goto fail;
 	}
 
@@ -1244,6 +1268,9 @@ _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 			struct rsa_public_key pub;
 			nettle_random_func *random_func;
 			mpz_t s;
+			unsigned int min_bits =
+				_gnutls_get_system_wide_min_rsa_size();
+			size_t bits;
 
 			_rsa_params_to_privkey(pk_params, &priv);
 
@@ -1253,11 +1280,18 @@ _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 				goto cleanup;
 			}
 
+			bits = mpz_sizeinbase(pub.n, 2);
+			if (unlikely(min_bits > 0 &&
+				     bits < MAX(RSA_MINIMUM_N_BITS, min_bits))) {
+				ret = gnutls_assert_val(GNUTLS_E_INSUFFICIENT_SECURITY);
+				goto cleanup;
+			}
+
 			/* RSA modulus size should be 2048-bit or larger in FIPS
 			 * 140-3.  In addition to this, only SHA-2 is allowed
 			 * for SigGen; it is checked in pk_prepare_hash lib/pk.c
 			 */
-			if (unlikely(mpz_sizeinbase(pub.n, 2) < 2048)) {
+			if (unlikely(bits < 2048)) {
 				not_approved = true;
 			}
 
@@ -1295,6 +1329,9 @@ _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 			struct rsa_private_key priv;
 			struct rsa_public_key pub;
 			mpz_t s;
+			unsigned int min_bits =
+				_gnutls_get_system_wide_min_rsa_size();
+			size_t bits;
 
 			_rsa_params_to_privkey(pk_params, &priv);
 
@@ -1304,13 +1341,20 @@ _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 				goto cleanup;
 			}
 
+			bits = mpz_sizeinbase(pub.n, 2);
+			if (unlikely(min_bits > 0 &&
+				     bits < MAX(RSA_MINIMUM_N_BITS, min_bits))) {
+				ret = gnutls_assert_val(GNUTLS_E_INSUFFICIENT_SECURITY);
+				goto cleanup;
+			}
+
 			/* RSA modulus size should be 2048-bit or larger in FIPS
 			 * 140-3.  In addition to this, only SHA-2 is allowed
 			 * for SigGen; however, Nettle only support SHA256,
 			 * SHA384, and SHA512 for RSA-PSS (see
 			 * _rsa_pss_sign_digest_tr in this file for details).
 			 */
-			if (unlikely(mpz_sizeinbase(pub.n, 2) < 2048)) {
+			if (unlikely(bits < 2048)) {
 				not_approved = true;
 			}
 
@@ -1643,6 +1687,8 @@ _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_RSA:
 		{
 			struct rsa_public_key pub;
+			unsigned int min_bits =
+				_gnutls_get_system_wide_min_rsa_size();
 			size_t bits;
 
 			ret = _rsa_params_to_pubkey(pk_params, &pub);
@@ -1652,6 +1698,12 @@ _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 			}
 
 			bits = mpz_sizeinbase(pub.n, 2);
+
+			if (unlikely(min_bits > 0 &&
+				     bits < MAX(RSA_MINIMUM_N_BITS, min_bits))) {
+				ret = gnutls_assert_val(GNUTLS_E_INSUFFICIENT_SECURITY);
+				goto cleanup;
+			}
 
 			/* In FIPS 140-3, RSA key size should be larger than
 			 * 2048-bit or one of the known lengths (1024, 1280,
@@ -1695,6 +1747,9 @@ _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_RSA_PSS:
 		{
 			struct rsa_public_key pub;
+			unsigned int min_bits =
+				_gnutls_get_system_wide_min_rsa_size();
+			size_t bits;
 
 			if ((sign_params->flags &
 			     GNUTLS_PK_FLAG_RSA_PSS_FIXED_SALT_LENGTH) &&
@@ -1709,13 +1764,20 @@ _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 				goto cleanup;
 			}
 
+			bits = mpz_sizeinbase(pub.n, 2);
+			if (unlikely(min_bits > 0 &&
+				     bits < MAX(RSA_MINIMUM_N_BITS, min_bits))) {
+				ret = gnutls_assert_val(GNUTLS_E_INSUFFICIENT_SECURITY);
+				goto cleanup;
+			}
+
 			/* RSA modulus size should be 2048-bit or larger in FIPS
 			 * 140-3.  In addition to this, only SHA-1 and SHA-2 are
 			 * allowed for SigVer, while Nettle only supports
 			 * SHA256, SHA384, and SHA512 for RSA-PSS (see
 			 * _rsa_pss_verify_digest in this file for the details).
 			 */
-			if (unlikely(mpz_sizeinbase(pub.n, 2) < 2048)) {
+			if (unlikely(bits < 2048)) {
 				not_approved = true;
 			}
 
@@ -2811,9 +2873,16 @@ wrap_nettle_pk_generate_keys(gnutls_pk_algorithm_t algo,
 		{
 			struct rsa_public_key pub;
 			struct rsa_private_key priv;
+			unsigned int min_bits =
+				_gnutls_get_system_wide_min_rsa_size();
 
 			rsa_public_key_init(&pub);
 			rsa_private_key_init(&priv);
+
+			if (unlikely(min_bits > 0 && level < min_bits)) {
+				ret = gnutls_assert_val(GNUTLS_E_INSUFFICIENT_SECURITY);
+				goto rsa_fail;
+			}
 
 			mpz_set_ui(pub.e, 65537);
 

@@ -81,6 +81,7 @@ configuration file and can be
 @item @code{tls-disabled-mac}: to disable the specified MAC algorithms for use in the TLS or DTLS protocols.
 @item @code{tls-disabled-group}: to disable the specified group for use in the TLS or DTLS protocols.
 @item @code{tls-disabled-kx}: to disable the specified key exchange algorithms for use in the TLS or DTLS protocols (applies to TLS1.2 or earlier).
+@item @code{min-rsa-size}: to disable use of RSA keys shorter than the specified length in bits, in any operations (digital signature creation and verification, encryption and decryption, nor key generation). 0 means that there is no limit.
 @end itemize
 
 Each of the options can be repeated multiple times when multiple values need

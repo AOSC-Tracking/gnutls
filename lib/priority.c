@@ -1032,6 +1032,7 @@ struct cfg {
 	name_val_array_t priority_strings;
 	char *priority_string;
 	char *default_priority_string;
+	unsigned int min_rsa_size;
 	gnutls_certificate_verification_profiles_t verification_profile;
 
 	gnutls_cipher_algorithm_t ciphers[MAX_ALGOS+1];
@@ -1088,6 +1089,11 @@ gnutls_certificate_verification_profiles_t _gnutls_get_system_wide_verification_
 	return system_wide_config.verification_profile;
 }
 
+unsigned int _gnutls_get_system_wide_min_rsa_size(void)
+{
+	return system_wide_config.min_rsa_size;
+}
+
 /* removes spaces */
 static char *clear_spaces(const char *str, char out[MAX_ALGO_NAME])
 {
@@ -1137,6 +1143,7 @@ ini_ctx_deinit(struct ini_ctx *ctx)
 static inline void
 cfg_steal(struct cfg *dst, struct cfg *src)
 {
+	dst->min_rsa_size = src->min_rsa_size;
 	dst->verification_profile = src->verification_profile;
 
 	dst->priority_strings = src->priority_strings;
@@ -1838,6 +1845,20 @@ static int cfg_ini_handler(void *_ctx, const char *section, const char *name, co
 			ctx->curves = tmp;
 			ctx->curves[ctx->curves_size] = curve;
 			ctx->curves_size++;
+		} else if (c_strcasecmp(name, "min-rsa-size")==0) {
+			long lvalue;
+			char *endptr;
+
+			lvalue = strtol(value, &endptr, 0);
+			if (lvalue < 0 || lvalue == LONG_MAX ||
+			    endptr == value || *endptr != '\0') {
+				_gnutls_debug_log("cfg: found invalid size (%s) in %s\n",
+						  value, name);
+				if (fail_on_invalid_config)
+					return 0;
+				goto exit;
+			}
+			cfg->min_rsa_size = lvalue;
 		} else if (c_strcasecmp(name, "min-verification-profile")==0) {
 			gnutls_certificate_verification_profiles_t profile;
 			profile = gnutls_certificate_verification_profile_get_id(value);
