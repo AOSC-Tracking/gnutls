@@ -12,6 +12,10 @@ See the end for copying conditions.
    1536, and 1792 bits), in addition to any modulus sizes larger than
    2048 bits, according to SP800-131A rev2.
 
+** libgnutls: New system-wide algorithm configuration option "min-rsa-size"
+   has been added to control minimum required modulus size for RSA
+   operations.
+
 * Version 3.7.7 (released 2022-07-28)
 
 ** libgnutls: Fixed double free during verification of pkcs7 signatures.
