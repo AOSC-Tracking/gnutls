@@ -38,6 +38,7 @@ typedef struct gnutls_subject_alt_names_st *gnutls_subject_alt_names_t;
 
 int gnutls_subject_alt_names_init(gnutls_subject_alt_names_t *);
 void gnutls_subject_alt_names_deinit(gnutls_subject_alt_names_t sans);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_subject_alt_names_t, gnutls_subject_alt_names_deinit);
 int gnutls_subject_alt_names_get(gnutls_subject_alt_names_t sans, unsigned int seq,
 				 unsigned int *san_type, gnutls_datum_t * san,
 				 gnutls_datum_t * othername_oid);
@@ -61,6 +62,7 @@ typedef struct gnutls_x509_crl_dist_points_st *gnutls_x509_crl_dist_points_t;
 
 int gnutls_x509_crl_dist_points_init(gnutls_x509_crl_dist_points_t *);
 void gnutls_x509_crl_dist_points_deinit(gnutls_x509_crl_dist_points_t);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_crl_dist_points_t, gnutls_x509_crl_dist_points_deinit);
 int gnutls_x509_crl_dist_points_get(gnutls_x509_crl_dist_points_t, unsigned int seq,
 				  unsigned int *type,
 				  gnutls_datum_t *dist, unsigned int *reason_flags);
@@ -84,6 +86,7 @@ typedef struct gnutls_x509_aia_st *gnutls_x509_aia_t;
 
 int gnutls_x509_aia_init(gnutls_x509_aia_t *);
 void gnutls_x509_aia_deinit(gnutls_x509_aia_t);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_aia_t, gnutls_x509_aia_deinit);
 int gnutls_x509_aia_get(gnutls_x509_aia_t aia, unsigned int seq,
 			gnutls_datum_t *oid,
 			unsigned *san_type,
@@ -130,6 +133,7 @@ int gnutls_x509_aki_set_cert_issuer(gnutls_x509_aki_t aki,
 				 const char *othername_oid,
 				 const gnutls_datum_t * serial);
 void gnutls_x509_aki_deinit(gnutls_x509_aki_t);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_aki_t, gnutls_x509_aki_deinit);
 
 int gnutls_x509_ext_import_private_key_usage_period(const gnutls_datum_t * ext,
 						 time_t * activation,
@@ -147,6 +151,7 @@ typedef struct gnutls_x509_key_purposes_st *gnutls_x509_key_purposes_t;
 
 int gnutls_x509_key_purpose_init(gnutls_x509_key_purposes_t *p);
 void gnutls_x509_key_purpose_deinit(gnutls_x509_key_purposes_t p);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_key_purposes_t, gnutls_x509_key_purpose_deinit);
 int gnutls_x509_key_purpose_set(gnutls_x509_key_purposes_t p, const char *oid);
 int gnutls_x509_key_purpose_get(gnutls_x509_key_purposes_t p, unsigned idx, gnutls_datum_t *oid);
 
@@ -178,6 +183,7 @@ typedef struct gnutls_x509_policies_st *gnutls_x509_policies_t;
 
 int gnutls_x509_policies_init(gnutls_x509_policies_t *);
 void gnutls_x509_policies_deinit(gnutls_x509_policies_t);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_policies_t, gnutls_x509_policies_deinit);
 
 int gnutls_x509_policies_get(gnutls_x509_policies_t policies, unsigned int seq,
 				 struct gnutls_x509_policy_st *policy);
@@ -203,6 +209,7 @@ typedef struct gnutls_x509_ct_scts_st *gnutls_x509_ct_scts_t;
 
 int gnutls_x509_ext_ct_scts_init(gnutls_x509_ct_scts_t * scts);
 void gnutls_x509_ext_ct_scts_deinit(gnutls_x509_ct_scts_t scts);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_ct_scts_t, gnutls_x509_ext_ct_scts_deinit);
 int gnutls_x509_ext_ct_import_scts(const gnutls_datum_t * ext,
 				   gnutls_x509_ct_scts_t scts, unsigned int flags);
 int gnutls_x509_ext_ct_export_scts(const gnutls_x509_ct_scts_t scts, gnutls_datum_t * ext);

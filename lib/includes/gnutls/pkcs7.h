@@ -44,6 +44,7 @@ typedef struct gnutls_pkcs7_int *gnutls_pkcs7_t;
 
 int gnutls_pkcs7_init(gnutls_pkcs7_t * pkcs7);
 void gnutls_pkcs7_deinit(gnutls_pkcs7_t pkcs7);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_pkcs7_t, gnutls_pkcs7_deinit);
 int gnutls_pkcs7_import(gnutls_pkcs7_t pkcs7,
 			const gnutls_datum_t * data,
 			gnutls_x509_crt_fmt_t format);

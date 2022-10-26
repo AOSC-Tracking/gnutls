@@ -41,6 +41,7 @@ typedef struct gnutls_pkcs12_bag_int *gnutls_pkcs12_bag_t;
 
 int gnutls_pkcs12_init(gnutls_pkcs12_t * pkcs12);
 void gnutls_pkcs12_deinit(gnutls_pkcs12_t pkcs12);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_pkcs12_t, gnutls_pkcs12_deinit);
 int gnutls_pkcs12_import(gnutls_pkcs12_t pkcs12,
 			 const gnutls_datum_t * data,
 			 gnutls_x509_crt_fmt_t format, unsigned int flags);
@@ -128,6 +129,7 @@ gnutls_pkcs12_bag_set_privkey(gnutls_pkcs12_bag_t bag,
 
 int gnutls_pkcs12_bag_init(gnutls_pkcs12_bag_t * bag);
 void gnutls_pkcs12_bag_deinit(gnutls_pkcs12_bag_t bag);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_pkcs12_bag_t, gnutls_pkcs12_bag_deinit);
 int gnutls_pkcs12_bag_get_count(gnutls_pkcs12_bag_t bag);
 
 int gnutls_pkcs12_bag_get_key_id(gnutls_pkcs12_bag_t bag, unsigned indx,

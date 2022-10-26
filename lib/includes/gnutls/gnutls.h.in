@@ -79,6 +79,27 @@ extern "C" {
 #endif
 
 
+/* This macro is used for definining wrapper function around
+ * gnutls_*_deinit, which can be used with the cleanup attribute
+ * supported by modern C compilers.  To enable automatic cleanup of
+ * resources inside a function, applications could initialize pointers
+ * like the following:
+ *
+ *   __attribute__((cleanup(gnutls_deinitp)))
+ *     gnutls_session_t session = NULL;
+ *
+ *   if (err)
+ *     return err;
+ *
+ * Then gnutls_deinit is automatically called on session when the
+ * function returns error.
+ */
+#define GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(type, func)	\
+static inline void func##p(type *p) {			\
+	if (*p)						\
+		func(*p);				\
+}
+
 /* Use the following definition globally in your program to disable
  * implicit initialization of gnutls. */
 #define GNUTLS_SKIP_GLOBAL_INIT int _gnutls_global_init_skip(void); \
@@ -1266,6 +1287,7 @@ typedef int gnutls_params_function(gnutls_session_t, gnutls_params_type_t,
 int gnutls_init(gnutls_session_t * session, unsigned int flags);
 void gnutls_deinit(gnutls_session_t session);
 #define _gnutls_deinit(x) gnutls_deinit(x)
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_session_t, gnutls_deinit);
 
 int gnutls_bye(gnutls_session_t session, gnutls_close_request_t how);
 
@@ -1543,6 +1565,7 @@ gnutls_record_recv_packet(gnutls_session_t session,
 
 void gnutls_packet_get(gnutls_packet_t packet, gnutls_datum_t *data, unsigned char *sequence);
 void gnutls_packet_deinit(gnutls_packet_t packet);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_packet_t, gnutls_packet_deinit);
 
 #define gnutls_read gnutls_record_recv
 #define gnutls_write gnutls_record_send
@@ -1777,6 +1800,7 @@ int gnutls_priority_init2(gnutls_priority_t * priority_cache,
 			  const char *priorities, const char **err_pos,
 			  unsigned flags);
 void gnutls_priority_deinit(gnutls_priority_t priority_cache);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_priority_t, gnutls_priority_deinit);
 int gnutls_priority_get_cipher_suite_index(gnutls_priority_t pcache,
 					   unsigned int idx,
 					   unsigned int *sidx);
@@ -2390,6 +2414,7 @@ void gnutls_session_set_keylog_function(gnutls_session_t session,
  */
 int gnutls_dh_params_init(gnutls_dh_params_t * dh_params);
 void gnutls_dh_params_deinit(gnutls_dh_params_t dh_params);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_dh_params_t, gnutls_dh_params_deinit);
 int gnutls_dh_params_import_raw(gnutls_dh_params_t dh_params,
 				const gnutls_datum_t * prime,
 				const gnutls_datum_t * generator);
@@ -2994,6 +3019,7 @@ void gnutls_tdb_set_store_commitment_func(gnutls_tdb_t tdb,
 void gnutls_tdb_set_verify_func(gnutls_tdb_t tdb,
 				gnutls_tdb_verify_func verify);
 void gnutls_tdb_deinit(gnutls_tdb_t tdb);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_tdb_t, gnutls_tdb_deinit);
 
 int gnutls_verify_stored_pubkey(const char *db_name,
 				gnutls_tdb_t tdb,
@@ -3230,6 +3256,7 @@ typedef struct gnutls_anti_replay_st *gnutls_anti_replay_t;
 
 int gnutls_anti_replay_init(gnutls_anti_replay_t *anti_replay);
 void gnutls_anti_replay_deinit(gnutls_anti_replay_t anti_replay);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_anti_replay_t, gnutls_anti_replay_deinit);
 void gnutls_anti_replay_set_window(gnutls_anti_replay_t anti_replay,
 				   unsigned int window);
 void gnutls_anti_replay_enable(gnutls_session_t session,
@@ -3384,6 +3411,7 @@ typedef struct gnutls_fips140_context_st *gnutls_fips140_context_t;
 
 int gnutls_fips140_context_init(gnutls_fips140_context_t *context);
 void gnutls_fips140_context_deinit(gnutls_fips140_context_t context);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_fips140_context_t, gnutls_fips140_context_deinit);
 
 /**
  * gnutls_fips140_operation_state_t:

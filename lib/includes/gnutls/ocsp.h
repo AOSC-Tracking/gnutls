@@ -146,6 +146,7 @@ typedef const struct gnutls_ocsp_req_int *gnutls_ocsp_req_const_t;
 
 int gnutls_ocsp_req_init(gnutls_ocsp_req_t * req);
 void gnutls_ocsp_req_deinit(gnutls_ocsp_req_t req);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_ocsp_req_t, gnutls_ocsp_req_deinit);
 
 int gnutls_ocsp_req_import(gnutls_ocsp_req_t req,
 			   const gnutls_datum_t * data);
@@ -198,6 +199,7 @@ typedef const struct gnutls_ocsp_resp_int *gnutls_ocsp_resp_const_t;
 
 int gnutls_ocsp_resp_init(gnutls_ocsp_resp_t * resp);
 void gnutls_ocsp_resp_deinit(gnutls_ocsp_resp_t resp);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_ocsp_resp_t, gnutls_ocsp_resp_deinit);
 
 int gnutls_ocsp_resp_import(gnutls_ocsp_resp_t resp,
 			    const gnutls_datum_t * data);
