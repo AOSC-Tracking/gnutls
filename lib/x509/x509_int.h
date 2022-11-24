@@ -56,6 +56,14 @@
 
 #define HASH_OID_GOST_R_3411_94_CRYPTOPRO_PARAMS "1.2.643.2.2.30.1"
 
+#define RC2_CBC_OID "1.2.840.113549.3.2"
+#define RC4_CBC_OID "1.2.840.113549.3.4"
+#define DES_EDE3_CBC_OID "1.2.840.113549.3.7"
+#define AES_128_CBC_OID "2.16.840.1.101.3.4.1.2"
+#define AES_192_CBC_OID "2.16.840.1.101.3.4.1.22"
+#define AES_256_CBC_OID "2.16.840.1.101.3.4.1.42"
+#define DES_CBC_OID "1.3.14.3.2.7"
+
 /* from rfc8479 */
 #define OID_ATTR_PROV_SEED "1.3.6.1.4.1.2312.18.8.1"
 
@@ -115,6 +123,14 @@ typedef struct gnutls_x509_crq_int {
 	asn1_node crq;
 } gnutls_x509_crq_int;
 
+typedef enum {
+	GNUTLS_PKCS7_UNINITIALIZED = 0,
+	GNUTLS_PKCS7_DATA = 1,
+	GNUTLS_PKCS7_SIGNED = 2,
+	GNUTLS_PKCS7_DIGESTED = 5,
+	GNUTLS_PKCS7_ENCRYPTED = 6,
+} gnutls_pkcs7_content_type_t;
+
 typedef struct gnutls_pkcs7_attrs_st {
 	char *oid;
 	gnutls_datum_t data;
@@ -124,11 +140,12 @@ typedef struct gnutls_pkcs7_attrs_st {
 typedef struct gnutls_pkcs7_int {
 	asn1_node pkcs7;
 
+	gnutls_pkcs7_content_type_t type;
+
 	char encap_data_oid[MAX_OID_SIZE];
 
-	gnutls_datum_t der_signed_data;
-	asn1_node signed_data;
-	unsigned expanded;
+	gnutls_datum_t der_encap_data;
+	asn1_node content_data;
 } gnutls_pkcs7_int;
 
 struct pbkdf2_params {

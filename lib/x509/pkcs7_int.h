@@ -29,11 +29,9 @@
 /* PKCS #7
  */
 #define DATA_OID "1.2.840.113549.1.7.1"
-#define ENC_DATA_OID "1.2.840.113549.1.7.6"
-
 #define SIGNED_DATA_OID "1.2.840.113549.1.7.2"
 #define DIGESTED_DATA_OID "1.2.840.113549.1.7.5"
-
+#define ENCRYPTED_DATA_OID "1.2.840.113549.1.7.6"
 
 typedef enum schema_id {
 	PBES2_GENERIC=1,	/* when the algorithm is unknown, temporal use when reading only */
@@ -86,16 +84,22 @@ _gnutls_decrypt_pbes1_des_md5_data(const char *password,
 int _gnutls_check_pkcs_cipher_schema(const char *oid);
 
 int
-_gnutls_pkcs_raw_decrypt_data(schema_id schema, asn1_node pkcs8_asn,
-	     const char *root, const char *password,
-	     const struct pbkdf2_params *kdf_params,
-	     const struct pbe_enc_params *enc_params,
-	     gnutls_datum_t *decrypted_data);
-
+_gnutls_pkcs_pbe_encrypt_data(asn1_node asn,
+			      schema_id schema,
+			      const gnutls_datum_t * plain,
+			      const char *password,
+			      const char *algo,
+			      const char *params,
+			      const char *content);
 int
-_gnutls_pkcs_raw_encrypt_data(const gnutls_datum_t * plain,
-	     const struct pbe_enc_params *enc_params,
-	     const gnutls_datum_t * key, gnutls_datum_t * encrypted);
+_gnutls_pkcs_pbe_decrypt_data(const gnutls_datum_t * data, asn1_node asn,
+			   const char *password, gnutls_datum_t * dec,
+			   const char *algo,
+			   const char *params,
+			   const char *content);
+
+int _gnutls_pkcs7_encrypt_int(const cipher_entry_st *ce, const gnutls_datum_t *key, const gnutls_datum_t *iv, const gnutls_datum_t *plain, gnutls_datum_t *enc);
+int _gnutls_pkcs7_decrypt_int(const cipher_entry_st *ce, const gnutls_datum_t *key, const gnutls_datum_t *iv, gnutls_datum_t *data);
 
 int _gnutls_pkcs7_decrypt_data(const gnutls_datum_t * data,
 			       const char *password, gnutls_datum_t * dec);
@@ -130,5 +134,12 @@ int _gnutls_pkcs7_encrypt_data(schema_id schema,
 int
 _gnutls_pkcs7_data_enc_info(const gnutls_datum_t * data, const struct pkcs_cipher_schema_st **p,
 	struct pbkdf2_params *kdf_params, char **oid);
+
+int _gnutls_pkcs7_decode_signed_data(gnutls_pkcs7_t pkcs7);
+int _gnutls_pkcs7_decode_digested_data(gnutls_pkcs7_t pkcs7);
+int _gnutls_pkcs7_decode_encrypted_data(gnutls_pkcs7_t pkcs7);
+
+int _gnutls_pkcs7_write_attr(asn1_node c2, const char *root, const char *oid, gnutls_datum_t *data);
+int _gnutls_pkcs7_write_attrs(asn1_node c2, const char *root, gnutls_pkcs7_attrs_t attrs);
 
 #endif /* GNUTLS_LIB_X509_PKCS7_INT_H */

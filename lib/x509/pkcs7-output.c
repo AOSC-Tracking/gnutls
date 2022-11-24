@@ -215,8 +215,171 @@ int gnutls_pkcs7_print_signature_info(gnutls_pkcs7_signature_info_st * info,
 	return _gnutls_buffer_to_datum(&str, out, 1);
 }
 
+static void _gnutls_pkcs7_print_signed(gnutls_pkcs7_t pkcs7,
+				       gnutls_certificate_print_formats_t format,
+				       gnutls_buffer_st * str)
+{
+	int count, ret, i;
+	gnutls_pkcs7_signature_info_st info;
+
+	for (i = 0;; i++) {
+		if (i == 0)
+			addf(str, "Signers:\n");
+
+		ret = gnutls_pkcs7_get_signature_info(pkcs7, i, &info);
+		if (ret < 0)
+			break;
+
+		print_pkcs7_info(&info, str, format);
+		gnutls_pkcs7_signature_info_deinit(&info);
+	}
+
+	if (format == GNUTLS_CRT_PRINT_FULL) {
+		gnutls_datum_t data, b64;
+
+		count = gnutls_pkcs7_get_crt_count(pkcs7);
+
+		if (count > 0) {
+			addf(str, "Number of certificates: %u\n\n",
+			     count);
+
+			for (i = 0; i < count; i++) {
+				ret =
+				    gnutls_pkcs7_get_crt_raw2(pkcs7, i, &data);
+				if (ret < 0) {
+					addf(str,
+					     "Error: cannot print certificate %d\n",
+					     i);
+					continue;
+				}
+
+				ret =
+				    gnutls_pem_base64_encode_alloc
+				    ("CERTIFICATE", &data, &b64);
+				if (ret < 0) {
+					gnutls_free(data.data);
+					continue;
+				}
+
+				adds(str, (char*)b64.data);
+				adds(str, "\n");
+				gnutls_free(b64.data);
+				gnutls_free(data.data);
+			}
+		}
+
+		count = gnutls_pkcs7_get_crl_count(pkcs7);
+		if (count > 0) {
+			addf(str, "Number of CRLs: %u\n\n", count);
+
+			for (i = 0; i < count; i++) {
+				ret =
+				    gnutls_pkcs7_get_crl_raw2(pkcs7, i, &data);
+				if (ret < 0) {
+					addf(str,
+					     "Error: cannot print certificate %d\n",
+					     i);
+					continue;
+				}
+
+				ret =
+				    gnutls_pem_base64_encode_alloc("X509 CRL",
+								   &data, &b64);
+				if (ret < 0) {
+					gnutls_free(data.data);
+					continue;
+				}
+
+				adds(str, (char*)b64.data);
+				adds(str, "\n");
+				gnutls_free(b64.data);
+				gnutls_free(data.data);
+			}
+		}
+	}
+}
+
+static void _gnutls_pkcs7_print_digested(gnutls_pkcs7_t pkcs7,
+					 gnutls_certificate_print_formats_t format,
+					 gnutls_buffer_st * str)
+{
+	int ret, len;
+	char oid[MAX_OID_SIZE];
+	gnutls_digest_algorithm_t dig;
+
+	adds(str, "Content Type: Digested\n");
+
+	len = sizeof(oid) - 1;
+	ret = asn1_read_value(pkcs7->content_data, "digestAlgorithm.algorithm", oid, &len);
+	if (ret != ASN1_SUCCESS) {
+		gnutls_assert();
+		adds(str, "Digest algorithm: unsupported\n");
+	} else {
+		dig = gnutls_oid_to_digest(oid);
+		if (dig == GNUTLS_DIG_UNKNOWN) {
+			gnutls_assert();
+			addf(str, "Digest algorithm: unsupported (%s)\n", oid);
+		} else {
+			addf(str, "Digest algorithm: %s\n", gnutls_digest_get_name(dig));
+		}
+	}
+
+	adds(str, "\n");
+}
+
+static void _gnutls_pkcs7_print_encrypted(gnutls_pkcs7_t pkcs7,
+					  gnutls_certificate_print_formats_t format,
+					  gnutls_buffer_st * str)
+{
+	int ret, i;
+	gnutls_pkcs7_encryption_info_t info;
+	char *oid;
+	gnutls_datum_t data;
+	char prefix[128];
+	const struct oid_to_string * entry;
+	gnutls_cipher_algorithm_t ciph;
+
+	adds(str, "Content Type: Encrypted\n");
+
+	ret = gnutls_pkcs7_get_encryption_info(pkcs7, &info);
+	if (ret < 0)
+		return;
+
+	ciph = gnutls_oid_to_cipher(info.enc_oid);
+	if (ciph != GNUTLS_CIPHER_UNKNOWN)
+		addf(str, "Cipher: %s (%s)\n", gnutls_cipher_get_name(ciph), info.enc_oid);
+	else
+		addf(str, "Cipher: %s\n", info.enc_oid);
+
+	print_raw(str, "Cipher params", &info.enc_params);
+
+	if (format == GNUTLS_CRT_PRINT_FULL) {
+		if (info.unprotected_attrs) {
+			for (i = 0;; i++) {
+				ret =
+				    gnutls_pkcs7_get_attr(info.unprotected_attrs, i,
+							  &oid, &data, 0);
+				if (ret < 0)
+					break;
+				if (i == 0)
+					addf(str, "\tSigned Attributes:\n");
+
+				entry = _gnutls_oid_get_entry(pkcs7_attrs, oid);
+				snprintf(prefix, sizeof(prefix), "\t\t%s",
+						(entry && entry->name_desc) ? entry->name_desc : oid);
+				print_raw(str, prefix, &data);
+				gnutls_free(data.data);
+			}
+		}
+	}
+
+	adds(str, "\n");
+
+	gnutls_pkcs7_encryption_info_deinit(&info);
+}
+
 /**
- * gnutls_pkcs7_crt_print:
+ * gnutls_pkcs7_print:
  * @pkcs7: The PKCS7 struct to be printed
  * @format: Indicate the format to use
  * @out: Newly allocated datum with null terminated string.
@@ -236,8 +399,6 @@ int gnutls_pkcs7_print(gnutls_pkcs7_t pkcs7,
 		       gnutls_certificate_print_formats_t format,
 		       gnutls_datum_t * out)
 {
-	int count, ret, i;
-	gnutls_pkcs7_signature_info_st info;
 	gnutls_buffer_st str;
 	const char *oid;
 
@@ -253,80 +414,25 @@ int gnutls_pkcs7_print(gnutls_pkcs7_t pkcs7,
 		}
 	}
 
-	for (i = 0;; i++) {
-		if (i == 0)
-			addf(&str, "Signers:\n");
-
-		ret = gnutls_pkcs7_get_signature_info(pkcs7, i, &info);
-		if (ret < 0)
-			break;
-
-		print_pkcs7_info(&info, &str, format);
-		gnutls_pkcs7_signature_info_deinit(&info);
-	}
-
-	if (format == GNUTLS_CRT_PRINT_FULL) {
-		gnutls_datum_t data, b64;
-
-		count = gnutls_pkcs7_get_crt_count(pkcs7);
-
-		if (count > 0) {
-			addf(&str, "Number of certificates: %u\n\n",
-			     count);
-
-			for (i = 0; i < count; i++) {
-				ret =
-				    gnutls_pkcs7_get_crt_raw2(pkcs7, i, &data);
-				if (ret < 0) {
-					addf(&str,
-					     "Error: cannot print certificate %d\n",
-					     i);
-					continue;
-				}
-
-				ret =
-				    gnutls_pem_base64_encode_alloc
-				    ("CERTIFICATE", &data, &b64);
-				if (ret < 0) {
-					gnutls_free(data.data);
-					continue;
-				}
-
-				adds(&str, (char*)b64.data);
-				adds(&str, "\n");
-				gnutls_free(b64.data);
-				gnutls_free(data.data);
-			}
-		}
-
-		count = gnutls_pkcs7_get_crl_count(pkcs7);
-		if (count > 0) {
-			addf(&str, "Number of CRLs: %u\n\n", count);
-
-			for (i = 0; i < count; i++) {
-				ret =
-				    gnutls_pkcs7_get_crl_raw2(pkcs7, i, &data);
-				if (ret < 0) {
-					addf(&str,
-					     "Error: cannot print certificate %d\n",
-					     i);
-					continue;
-				}
-
-				ret =
-				    gnutls_pem_base64_encode_alloc("X509 CRL",
-								   &data, &b64);
-				if (ret < 0) {
-					gnutls_free(data.data);
-					continue;
-				}
-
-				adds(&str, (char*)b64.data);
-				adds(&str, "\n");
-				gnutls_free(b64.data);
-				gnutls_free(data.data);
-			}
-		}
+	/* For backwards compatibility don't print anything for Signed-data
+	 * files. Print type for all other files */
+	switch (pkcs7->type) {
+	case GNUTLS_PKCS7_DATA:
+		adds(&str, "Content Type: Data\n");
+		addf(&str, "Embedded size: %d octets\n\n", pkcs7->der_encap_data.size);
+		break;
+	case GNUTLS_PKCS7_SIGNED:
+		_gnutls_pkcs7_print_signed(pkcs7, format, &str);
+		break;
+	case GNUTLS_PKCS7_DIGESTED:
+		_gnutls_pkcs7_print_digested(pkcs7, format, &str);
+		break;
+	case GNUTLS_PKCS7_ENCRYPTED:
+		_gnutls_pkcs7_print_encrypted(pkcs7, format, &str);
+		break;
+	default:
+		adds(&str, "Unsupported PKCS#7 Content Type\n");
+		break;
 	}
 
 	return _gnutls_buffer_to_datum(&str, out, 1);

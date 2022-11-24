@@ -26,7 +26,7 @@ MAINTAINERCLEANFILES = stamp_mans
 -include $(top_srcdir)/doc/doc.mk
 
 TOOLS_MANS = gnutls-cli.1 gnutls-cli-debug.1 gnutls-serv.1	\
-	certtool.1 psktool.1 p11tool.1 ocsptool.1 tpmtool.1
+	certtool.1 cmstool.1 psktool.1 p11tool.1 ocsptool.1 tpmtool.1
 SRP_MANS = srptool.1
 DANE_MANS = danetool.1
 
@@ -62,6 +62,15 @@ certtool.1: $(top_srcdir)/src/certtool-options.json
 		--include see-also=$(top_srcdir)/doc/certtool-see-also.texi \
 		--include examples=$(top_srcdir)/doc/certtool-examples.texi \
 		--include files=$(top_srcdir)/doc/certtool-files.texi \
+		$< $@
+
+cmstool.1: $(top_srcdir)/doc/cmstool-see-also.texi $(top_srcdir)/doc/cmstool-examples.texi
+cmstool.1: $(top_srcdir)/src/cmstool-options.json
+	$(AM_V_GEN) PYTHONPATH='$(top_srcdir)/python' \
+		$(PYTHON) $(top_srcdir)/cligen/cli-docgen.py \
+		--format man $(CLIGEN_ARGS) \
+		--include see-also=$(top_srcdir)/doc/cmstool-see-also.texi \
+		--include examples=$(top_srcdir)/doc/cmstool-examples.texi \
 		$< $@
 
 ocsptool.1: $(top_srcdir)/doc/ocsptool-see-also.texi $(top_srcdir)/doc/ocsptool-examples.texi $(top_srcdir)/doc/ocsptool-description.texi
@@ -501,6 +510,7 @@ APIMANS += gnutls_ocsp_status_request_enable_client.3
 APIMANS += gnutls_ocsp_status_request_get.3
 APIMANS += gnutls_ocsp_status_request_get2.3
 APIMANS += gnutls_ocsp_status_request_is_checked.3
+APIMANS += gnutls_oid_to_cipher.3
 APIMANS += gnutls_oid_to_digest.3
 APIMANS += gnutls_oid_to_ecc_curve.3
 APIMANS += gnutls_oid_to_gost_paramset.3
@@ -620,9 +630,13 @@ APIMANS += gnutls_pkcs12_simple_parse.3
 APIMANS += gnutls_pkcs12_verify_mac.3
 APIMANS += gnutls_pkcs7_add_attr.3
 APIMANS += gnutls_pkcs7_attrs_deinit.3
+APIMANS += gnutls_pkcs7_decrypt.3
 APIMANS += gnutls_pkcs7_deinit.3
 APIMANS += gnutls_pkcs7_delete_crl.3
 APIMANS += gnutls_pkcs7_delete_crt.3
+APIMANS += gnutls_pkcs7_digest.3
+APIMANS += gnutls_pkcs7_encrypt.3
+APIMANS += gnutls_pkcs7_encryption_info_deinit.3
 APIMANS += gnutls_pkcs7_export.3
 APIMANS += gnutls_pkcs7_export2.3
 APIMANS += gnutls_pkcs7_get_attr.3
@@ -632,8 +646,10 @@ APIMANS += gnutls_pkcs7_get_crl_raw2.3
 APIMANS += gnutls_pkcs7_get_crt_count.3
 APIMANS += gnutls_pkcs7_get_crt_raw.3
 APIMANS += gnutls_pkcs7_get_crt_raw2.3
+APIMANS += gnutls_pkcs7_get_digest_algo.3
 APIMANS += gnutls_pkcs7_get_embedded_data.3
 APIMANS += gnutls_pkcs7_get_embedded_data_oid.3
+APIMANS += gnutls_pkcs7_get_encryption_info.3
 APIMANS += gnutls_pkcs7_get_signature_count.3
 APIMANS += gnutls_pkcs7_get_signature_info.3
 APIMANS += gnutls_pkcs7_import.3
@@ -647,6 +663,7 @@ APIMANS += gnutls_pkcs7_set_crt_raw.3
 APIMANS += gnutls_pkcs7_sign.3
 APIMANS += gnutls_pkcs7_signature_info_deinit.3
 APIMANS += gnutls_pkcs7_verify.3
+APIMANS += gnutls_pkcs7_verify_digest.3
 APIMANS += gnutls_pkcs7_verify_direct.3
 APIMANS += gnutls_pkcs8_info.3
 APIMANS += gnutls_pkcs_schema_get_name.3
