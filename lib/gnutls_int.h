@@ -983,6 +983,8 @@ struct record_parameters_st {
 	uint64_t dtls_sw_bits;
 	unsigned dtls_sw_have_recv; /* whether at least a packet has been received */
 
+	uint8_t dtls13_hdr;
+
 	record_state_st read;
 	record_state_st write;
 

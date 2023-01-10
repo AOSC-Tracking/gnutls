@@ -1403,7 +1403,7 @@ begin:
 				_gnutls_record_log("REC[%p] unable to resolve seq num\n",
 						   session);
 			}
-			params.dtls13_hdr = record.dtls13_header_tags;
+			record_params->dtls13_hdr = record.dtls13_header_tags;
 		}
 		packet_sequence = record.sequence;
 	} else
@@ -1415,7 +1415,7 @@ begin:
 	t.size = _mbuffer_get_udata_size(decrypted);
 	
 	ret = _gnutls_decrypt(session, &ciphertext, &t, &record.type,
-			      record_params, packet_sequence, record.dtls13_header_tags);
+			      record_params, packet_sequence);
 	if (ret >= 0)
 		_mbuffer_set_udata_size(decrypted, ret);
 
