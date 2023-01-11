@@ -101,7 +101,50 @@ int _gnutls_find_config_path(char *path, size_t max_size)
 	return 0;
 }
 
-#if defined(DEFAULT_TRUST_STORE_FILE) || (defined(DEFAULT_TRUST_STORE_PKCS11) && defined(ENABLE_PKCS11))
+#if defined(ANDROID) || defined(__ANDROID__)
+#define DEFAULT_TRUST_STORE_DIR "/system/etc/security/cacerts/"
+#define DEFAULT_REVOKED_CERTS_DIR "/data/misc/keychain/cacerts-removed/"
+#define DEFAULT_ADDED_CERTS_DIR "/data/misc/keychain/cacerts-added/"
+#endif
+
+#if defined(DEFAULT_TRUST_STORE_DIR) || defined(DEFAULT_TRUST_STORE_FILE) \
+	|| (defined(DEFAULT_TRUST_STORE_PKCS11) && defined(ENABLE_PKCS11))
+
+# include <dirent.h>
+# include <unistd.h>
+
+static int load_revoked_certs(gnutls_x509_trust_list_t list,
+		const char *revoked_certs_dir, unsigned type)
+{
+	DIR *dirp;
+	struct dirent *d;
+	int ret;
+	int r = 0;
+	char path[GNUTLS_PATH_MAX];
+
+	dirp = opendir(revoked_certs_dir);
+	if (dirp != NULL) {
+		do {
+			d = readdir(dirp);
+			if (d != NULL && d->d_type == DT_REG) {
+				snprintf(path, sizeof(path),
+					 "/data/misc/keychain/cacerts-removed/%s",
+					 d->d_name);
+
+				ret =
+				    gnutls_x509_trust_list_remove_trust_file
+				    (list, path, type);
+				if (ret >= 0)
+					r += ret;
+			}
+		}
+		while (d != NULL);
+		closedir(dirp);
+	}
+
+	return r;
+}
+
 static
 int
 add_system_trust(gnutls_x509_trust_list_t list,
@@ -116,25 +159,58 @@ add_system_trust(gnutls_x509_trust_list_t list,
 #endif
 
 #if defined(ENABLE_PKCS11) && defined(DEFAULT_TRUST_STORE_PKCS11)
-	ret =
-	    gnutls_x509_trust_list_add_trust_file(list,
-						  DEFAULT_TRUST_STORE_PKCS11,
-						  crl_file,
-						  GNUTLS_X509_FMT_DER,
-						  tl_flags, tl_vflags);
-	if (ret > 0)
-		r += ret;
+	if (r == 0) {
+		ret =
+				gnutls_x509_trust_list_add_trust_file(list,
+								DEFAULT_TRUST_STORE_PKCS11,
+								crl_file,
+								GNUTLS_X509_FMT_DER,
+								tl_flags, tl_vflags);
+		if (ret > 0)
+			r += ret;
+	}
+#endif
+
+	if (r == 0) {
+		const char *ssl_cert_dir = getenv("SSL_CERT_DIR");
+		if (ssl_cert_dir != NULL && *ssl_cert_dir != '\0') {
+			ret = gnutls_x509_trust_list_add_trust_dir(list, ssl_cert_dir,
+				NULL, GNUTLS_X509_FMT_PEM, tl_flags, tl_vflags);
+			if (ret >= 0)
+				r += ret;
+		}
+	}
+
+	if (r == 0) {
+		const char* ssl_cert_file = getenv("SSL_CERT_FILE");
+		if (ssl_cert_file != NULL && *ssl_cert_file != '\0') {
+			ret = gnutls_x509_trust_list_add_trust_file(list, ssl_cert_file,
+					crl_file, GNUTLS_X509_FMT_PEM, tl_flags, tl_vflags);
+			if (ret > 0)
+				r += ret;
+		}
+	}
+
+#ifdef DEFAULT_TRUST_STORE_DIR
+	if (r == 0) {
+		ret = gnutls_x509_trust_list_add_trust_dir(list, DEFAULT_TRUST_STORE_DIR,
+			NULL, GNUTLS_X509_FMT_PEM, tl_flags, tl_vflags);
+		if (ret >= 0)
+			r += ret;
+	}
 #endif
 
 #ifdef DEFAULT_TRUST_STORE_FILE
-	ret =
-	    gnutls_x509_trust_list_add_trust_file(list,
-						  DEFAULT_TRUST_STORE_FILE,
-						  crl_file,
-						  GNUTLS_X509_FMT_PEM,
-						  tl_flags, tl_vflags);
-	if (ret > 0)
-		r += ret;
+	if (r == 0) {
+		ret =
+				gnutls_x509_trust_list_add_trust_file(list,
+								DEFAULT_TRUST_STORE_FILE,
+								crl_file,
+								GNUTLS_X509_FMT_PEM,
+								tl_flags, tl_vflags);
+		if (ret > 0)
+			r += ret;
+	}
 #endif
 
 #ifdef DEFAULT_BLOCKLIST_FILE
@@ -142,6 +218,19 @@ add_system_trust(gnutls_x509_trust_list_t list,
 	if (ret < 0) {
 		_gnutls_debug_log("Could not load blocklist file '%s'\n", DEFAULT_BLOCKLIST_FILE);
 	}
+#endif
+
+#ifdef DEFAULT_REVOKED_CERTS_DIR
+	ret = load_revoked_certs(list, DEFAULT_REVOKED_CERTS_DIR, GNUTLS_X509_FMT_DER);
+	if (ret >= 0)
+		r -= ret;
+#endif
+
+#ifdef DEFAULT_ADDED_CERTS_DIR
+	ret = gnutls_x509_trust_list_add_trust_dir(list, DEFAULT_ADDED_CERTS_DIR,
+		NULL, GNUTLS_X509_FMT_DER, tl_flags, tl_vflags);
+	if (ret >= 0)
+		r += ret;
 #endif
 
 	return r;
@@ -206,73 +295,6 @@ int add_system_trust(gnutls_x509_trust_list_t list, unsigned int tl_flags,
 		_gnutls_debug_log("Could not load blocklist file '%s'\n", DEFAULT_BLOCKLIST_FILE);
 	}
 #endif
-
-	return r;
-}
-#elif defined(ANDROID) || defined(__ANDROID__) || defined(DEFAULT_TRUST_STORE_DIR)
-
-# include <dirent.h>
-# include <unistd.h>
-
-# if defined(ANDROID) || defined(__ANDROID__)
-#  define DEFAULT_TRUST_STORE_DIR "/system/etc/security/cacerts/"
-
-static int load_revoked_certs(gnutls_x509_trust_list_t list, unsigned type)
-{
-	DIR *dirp;
-	struct dirent *d;
-	int ret;
-	int r = 0;
-	char path[GNUTLS_PATH_MAX];
-
-	dirp = opendir("/data/misc/keychain/cacerts-removed/");
-	if (dirp != NULL) {
-		do {
-			d = readdir(dirp);
-			if (d != NULL && d->d_type == DT_REG) {
-				snprintf(path, sizeof(path),
-					 "/data/misc/keychain/cacerts-removed/%s",
-					 d->d_name);
-
-				ret =
-				    gnutls_x509_trust_list_remove_trust_file
-				    (list, path, type);
-				if (ret >= 0)
-					r += ret;
-			}
-		}
-		while (d != NULL);
-		closedir(dirp);
-	}
-
-	return r;
-}
-# endif
-
-
-/* This works on android 4.x 
- */
-static
-int add_system_trust(gnutls_x509_trust_list_t list, unsigned int tl_flags,
-		     unsigned int tl_vflags)
-{
-	int r = 0, ret;
-
-	ret = gnutls_x509_trust_list_add_trust_dir(list, DEFAULT_TRUST_STORE_DIR,
-		NULL, GNUTLS_X509_FMT_PEM, tl_flags, tl_vflags);
-	if (ret >= 0)
-		r += ret;
-
-# if defined(ANDROID) || defined(__ANDROID__)
-	ret = load_revoked_certs(list, GNUTLS_X509_FMT_DER);
-	if (ret >= 0)
-		r -= ret;
-
-	ret = gnutls_x509_trust_list_add_trust_dir(list, "/data/misc/keychain/cacerts-added/",
-		NULL, GNUTLS_X509_FMT_DER, tl_flags, tl_vflags);
-	if (ret >= 0)
-		r += ret;
-# endif
 
 	return r;
 }
