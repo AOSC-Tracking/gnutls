@@ -80,6 +80,7 @@ int gnutls_cipher_add_auth(gnutls_cipher_hd_t handle,
 			   const void *text, size_t text_size);
 
 void gnutls_cipher_deinit(gnutls_cipher_hd_t handle);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_cipher_hd_t, gnutls_cipher_deinit);
 unsigned gnutls_cipher_get_block_size(gnutls_cipher_algorithm_t algorithm) __GNUTLS_CONST__;
 unsigned gnutls_cipher_get_iv_size(gnutls_cipher_algorithm_t algorithm) __GNUTLS_CONST__;
 unsigned gnutls_cipher_get_tag_size(gnutls_cipher_algorithm_t algorithm) __GNUTLS_CONST__;
@@ -133,6 +134,7 @@ gnutls_aead_cipher_decryptv2(gnutls_aead_cipher_hd_t handle,
 			     void *tag, size_t tag_size);
 
 void gnutls_aead_cipher_deinit(gnutls_aead_cipher_hd_t handle);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_aead_cipher_hd_t, gnutls_aead_cipher_deinit);
 
 /* Hash - MAC API */
 

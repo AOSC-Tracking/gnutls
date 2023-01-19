@@ -134,6 +134,7 @@ typedef enum gnutls_certificate_import_flags {
 
 int gnutls_x509_crt_init(gnutls_x509_crt_t * cert);
 void gnutls_x509_crt_deinit(gnutls_x509_crt_t cert);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_crt_t, gnutls_x509_crt_deinit);
 
 /**
  * gnutls_certificate_import_flags:
@@ -337,6 +338,7 @@ unsigned gnutls_x509_name_constraints_check_crt(gnutls_x509_name_constraints_t n
 
 int gnutls_x509_name_constraints_init(gnutls_x509_name_constraints_t *nc);
 void gnutls_x509_name_constraints_deinit(gnutls_x509_name_constraints_t nc);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_name_constraints_t, gnutls_x509_name_constraints_deinit);
 
 #define GNUTLS_EXT_FLAG_APPEND 1
 
@@ -433,6 +435,7 @@ typedef struct gnutls_x509_spki_st *gnutls_x509_spki_t;
 
 int gnutls_x509_spki_init(gnutls_x509_spki_t *spki);
 void gnutls_x509_spki_deinit(gnutls_x509_spki_t spki);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_spki_t, gnutls_x509_spki_deinit);
 
 int gnutls_x509_spki_get_rsa_pss_params(gnutls_x509_spki_t spki,
 			gnutls_digest_algorithm_t *dig, unsigned int *salt_size);
@@ -534,6 +537,7 @@ typedef struct gnutls_x509_tlsfeatures_st *gnutls_x509_tlsfeatures_t;
 
 int gnutls_x509_tlsfeatures_init(gnutls_x509_tlsfeatures_t *features);
 void gnutls_x509_tlsfeatures_deinit(gnutls_x509_tlsfeatures_t);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_tlsfeatures_t, gnutls_x509_tlsfeatures_deinit);
 int gnutls_x509_tlsfeatures_get(gnutls_x509_tlsfeatures_t f, unsigned idx, unsigned int *feature);
 
 int gnutls_x509_crt_set_tlsfeatures(gnutls_x509_crt_t crt,
@@ -780,12 +784,14 @@ int gnutls_x509_dn_export2(gnutls_x509_dn_t dn,
 			   gnutls_datum_t * out);
 
 void gnutls_x509_dn_deinit(gnutls_x509_dn_t dn);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_dn_t, gnutls_x509_dn_deinit);
 
 
 /* CRL handling functions.
  */
 int gnutls_x509_crl_init(gnutls_x509_crl_t * crl);
 void gnutls_x509_crl_deinit(gnutls_x509_crl_t crl);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_crl_t, gnutls_x509_crl_deinit);
 
 int gnutls_x509_crl_import(gnutls_x509_crl_t crl,
 			   const gnutls_datum_t * data,
@@ -838,6 +844,7 @@ int gnutls_x509_crl_iter_crt_serial(gnutls_x509_crl_t crl,
 				    size_t * serial_size, time_t * t);
 
 void gnutls_x509_crl_iter_deinit(gnutls_x509_crl_iter_t);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_crl_iter_t, gnutls_x509_crl_iter_deinit);
 
 #define gnutls_x509_crl_get_certificate_count gnutls_x509_crl_get_crt_count
 #define gnutls_x509_crl_get_certificate gnutls_x509_crl_get_crt_serial
@@ -1159,6 +1166,7 @@ const char *gnutls_pkcs_schema_get_oid(unsigned int schema);
 
 int gnutls_x509_privkey_init(gnutls_x509_privkey_t * key);
 void gnutls_x509_privkey_deinit(gnutls_x509_privkey_t key);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_privkey_t, gnutls_x509_privkey_deinit);
 gnutls_sec_param_t
 gnutls_x509_privkey_sec_param(gnutls_x509_privkey_t key);
 
@@ -1359,6 +1367,7 @@ int gnutls_x509_crq_verify(gnutls_x509_crq_t crq, unsigned int flags);
 
 int gnutls_x509_crq_init(gnutls_x509_crq_t * crq);
 void gnutls_x509_crq_deinit(gnutls_x509_crq_t crq);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_crq_t, gnutls_x509_crq_deinit);
 int gnutls_x509_crq_import(gnutls_x509_crq_t crq,
 			   const gnutls_datum_t * data,
 			   gnutls_x509_crt_fmt_t format);
@@ -1626,6 +1635,7 @@ gnutls_x509_trust_list_iter_get_ca(gnutls_x509_trust_list_t list,
                                    gnutls_x509_crt_t *crt);
 
 void gnutls_x509_trust_list_iter_deinit(gnutls_x509_trust_list_iter_t iter);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_x509_trust_list_iter_t, gnutls_x509_trust_list_iter_deinit);
 
 typedef int gnutls_verify_output_function(gnutls_x509_crt_t cert, gnutls_x509_crt_t issuer,
 												 /* The issuer if verification failed

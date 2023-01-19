@@ -130,6 +130,7 @@ typedef int (*gnutls_privkey_info_func) (gnutls_privkey_t key, unsigned int flag
 
 int gnutls_pubkey_init(gnutls_pubkey_t * key);
 void gnutls_pubkey_deinit(gnutls_pubkey_t key);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_pubkey_t, gnutls_pubkey_deinit);
 
 int gnutls_pubkey_verify_params(gnutls_pubkey_t key);
 
@@ -325,6 +326,7 @@ gnutls_pubkey_verify_data2(gnutls_pubkey_t pubkey,
 
 int gnutls_privkey_init(gnutls_privkey_t * key);
 void gnutls_privkey_deinit(gnutls_privkey_t key);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_privkey_t, gnutls_privkey_deinit);
 
 /* macros to allow specifying a subgroup and group size in gnutls_privkey_generate()
  * and gnutls_x509_privkey_generate() */

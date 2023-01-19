@@ -176,6 +176,7 @@ int gnutls_pkcs11_obj_export_url(gnutls_pkcs11_obj_t obj,
 				 gnutls_pkcs11_url_type_t detailed,
 				 char **url);
 void gnutls_pkcs11_obj_deinit(gnutls_pkcs11_obj_t obj);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_pkcs11_obj_t, gnutls_pkcs11_obj_deinit);
 
 int gnutls_pkcs11_obj_export(gnutls_pkcs11_obj_t obj,
 			     void *output_data, size_t * output_data_size);
@@ -455,6 +456,7 @@ void gnutls_pkcs11_privkey_set_pin_function(gnutls_pkcs11_privkey_t
 					    gnutls_pin_callback_t
 					    fn, void *userdata);
 void gnutls_pkcs11_privkey_deinit(gnutls_pkcs11_privkey_t key);
+GNUTLS_DEFINE_POINTER_CLEANUP_FUNC(gnutls_pkcs11_privkey_t, gnutls_pkcs11_privkey_deinit);
 int gnutls_pkcs11_privkey_get_pk_algorithm(gnutls_pkcs11_privkey_t
 					   key, unsigned int *bits);
 int gnutls_pkcs11_privkey_get_info(gnutls_pkcs11_privkey_t pkey,
