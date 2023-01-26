@@ -150,7 +150,7 @@ gnutls_ecc_curve_t str_to_curve(const char *str);
 
 /* prime.c */
 int generate_prime(FILE * outfile, int how, common_info_st * info);
-void dh_info(FILE * infile, FILE * outfile, common_info_st * ci);
+void dh_info(const gnutls_datum_t *params, FILE * outfile, common_info_st * ci);
 
 gnutls_x509_privkey_t *load_privkey_list(int mand, size_t * privkey_size,
 					 common_info_st * info);
@@ -179,6 +179,7 @@ void print_dsa_pkey(FILE * outfile, gnutls_datum_t * x, gnutls_datum_t * y,
 
 ATTRIBUTE_MALLOC
 FILE *safe_open_rw(const char *file, int privkey_op);
+void load_input(const char *file, gnutls_datum_t *dat);
 
 const char *get_password(common_info_st * cinfo, unsigned int *flags,
 			 int confirm);

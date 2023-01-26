@@ -105,8 +105,7 @@ int gnutls_certificate_set_rawpk_key_mem(gnutls_certificate_credentials_t cred,
 
 	/* Import our private key. This function does all the necessary
 	 * inits, checks and imports. */
-	ret = _gnutls_read_key_mem(cred, pkey->data, pkey->size,
-				format, pass, flags, &privkey);
+	ret = _gnutls_read_key_datum(cred, pkey, format, pass, flags, &privkey);
 	if (ret < 0) {
 		return gnutls_assert_val(ret);
 	}
@@ -290,18 +289,14 @@ int gnutls_certificate_set_rawpk_key_file(gnutls_certificate_credentials_t cred,
 
 	} else {
 		gnutls_datum_t rawpubkey; // to hold rawpk data from file
-		size_t key_size;
 
 		/* Read our raw public-key into memory from file */
-		rawpubkey.data = (void*) read_file(rawpkfile,
-						   RF_BINARY | RF_SENSITIVE,
-						   &key_size);
-		if (rawpubkey.data == NULL) {
+		ret = gnutls_load_file(rawpkfile, &rawpubkey);
+		if (ret < 0) {
 			gnutls_privkey_deinit(privkey);
 
 			return gnutls_assert_val(GNUTLS_E_FILE_ERROR);
 		}
-		rawpubkey.size = key_size; // Implicit type casting
 
 		/* We now convert our raw public key that we've loaded into memory to
 		 * a parsed certificate (pcert) structure. Note that rawpubkey will

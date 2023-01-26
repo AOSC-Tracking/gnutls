@@ -108,9 +108,8 @@ int _gnutls_get_x509_name(gnutls_x509_crt_t crt, gnutls_str_array_t * names)
 static int
 parse_der_cert_mem(gnutls_certificate_credentials_t res,
 		   gnutls_privkey_t key,
-		   const void *input_cert, int input_cert_size)
+		   const gnutls_datum_t *input_cert)
 {
-	gnutls_datum_t tmp;
 	gnutls_x509_crt_t crt;
 	gnutls_pcert_st *ccert;
 	int ret;
@@ -130,10 +129,7 @@ parse_der_cert_mem(gnutls_certificate_credentials_t res,
 		goto cleanup;
 	}
 
-	tmp.data = (uint8_t *) input_cert;
-	tmp.size = input_cert_size;
-
-	ret = gnutls_x509_crt_import(crt, &tmp, GNUTLS_X509_FMT_DER);
+	ret = gnutls_x509_crt_import(crt, input_cert, GNUTLS_X509_FMT_DER);
 	if (ret < 0) {
 		gnutls_assert();
 		gnutls_x509_crt_deinit(crt);
@@ -175,10 +171,10 @@ parse_der_cert_mem(gnutls_certificate_credentials_t res,
 static int
 parse_pem_cert_mem(gnutls_certificate_credentials_t res,
 		   gnutls_privkey_t key,
-		   const char *input_cert, int input_cert_size)
+		   const gnutls_datum_t *input_cert)
 {
 	int size;
-	const char *ptr;
+	const unsigned char *ptr;
 	gnutls_datum_t tmp;
 	int ret, count, i;
 	unsigned ncerts = 0;
@@ -190,17 +186,17 @@ parse_pem_cert_mem(gnutls_certificate_credentials_t res,
 
 	/* move to the certificate
 	 */
-	ptr = memmem(input_cert, input_cert_size,
+	ptr = memmem(input_cert->data, input_cert->size,
 		     PEM_CERT_SEP, sizeof(PEM_CERT_SEP) - 1);
 	if (ptr == NULL)
-		ptr = memmem(input_cert, input_cert_size,
+		ptr = memmem(input_cert->data, input_cert->size,
 			     PEM_CERT_SEP2, sizeof(PEM_CERT_SEP2) - 1);
 
 	if (ptr == NULL) {
 		gnutls_assert();
 		return GNUTLS_E_BASE64_DECODING_ERROR;
 	}
-	size = input_cert_size - (ptr - input_cert);
+	size = input_cert->size - (ptr - input_cert->data);
 
 	count = 0;
 
@@ -230,7 +226,7 @@ parse_pem_cert_mem(gnutls_certificate_credentials_t res,
 		 */
 
 		if (size > 0) {
-			char *ptr3;
+			unsigned char *ptr3;
 
 			ptr3 =
 			    memmem(ptr, size, PEM_CERT_SEP,
@@ -240,7 +236,7 @@ parse_pem_cert_mem(gnutls_certificate_credentials_t res,
 					      sizeof(PEM_CERT_SEP2) - 1);
 
 			ptr = ptr3;
-			size = input_cert_size - (ptr - input_cert);
+			size = input_cert->size - (ptr - input_cert->data);
 		} else
 			ptr = NULL;
 
@@ -300,15 +296,15 @@ parse_pem_cert_mem(gnutls_certificate_credentials_t res,
 static int
 read_cert_mem(gnutls_certificate_credentials_t res,
 	      gnutls_privkey_t key,
-	      const void *cert,
-	      int cert_size, gnutls_x509_crt_fmt_t type)
+	      const gnutls_datum_t *cert,
+	      gnutls_x509_crt_fmt_t type)
 {
 	int ret;
 
 	if (type == GNUTLS_X509_FMT_DER)
-		ret = parse_der_cert_mem(res, key, cert, cert_size);
+		ret = parse_der_cert_mem(res, key, cert);
 	else
-		ret = parse_pem_cert_mem(res, key, cert, cert_size);
+		ret = parse_pem_cert_mem(res, key, cert);
 
 	if (ret < 0) {
 		gnutls_assert();
@@ -343,13 +339,21 @@ _gnutls_read_key_mem(gnutls_certificate_credentials_t res,
 	     const char *pass, unsigned int flags,
 	     gnutls_privkey_t *rkey)
 {
+	const gnutls_datum_t tmp = { NULL, (unsigned int)key_size };
+	*(const void **)&tmp.data = key;
+	return _gnutls_read_key_datum(res, &tmp, type, pass, flags, rkey);
+}
+
+int
+_gnutls_read_key_datum(gnutls_certificate_credentials_t res,
+	     const gnutls_datum_t *key, gnutls_x509_crt_fmt_t type,
+	     const char *pass, unsigned int flags,
+	     gnutls_privkey_t *rkey)
+{
 	int ret;
-	gnutls_datum_t tmp;
 	gnutls_privkey_t privkey;
 
-	if (key) {
-		tmp.data = (uint8_t *) key;
-		tmp.size = key_size;
+	if (key && key->data) {
 
 		ret = gnutls_privkey_init(&privkey);
 		if (ret < 0) {
@@ -370,7 +374,7 @@ _gnutls_read_key_mem(gnutls_certificate_credentials_t res,
 		}
 
 		ret =
-		    gnutls_privkey_import_x509_raw(privkey, &tmp, type,
+		    gnutls_privkey_import_x509_raw(privkey, key, type,
 						   pass, flags);
 		if (ret < 0) {
 			gnutls_assert();
@@ -536,26 +540,23 @@ read_cert_file(gnutls_certificate_credentials_t res,
 	       gnutls_privkey_t key,
 	       const char *certfile, gnutls_x509_crt_fmt_t type)
 {
+	gnutls_datum_t cert;
 	int ret;
-	size_t size;
-	char *data;
 
 	if (gnutls_url_is_supported(certfile)) {
 		return read_cert_url(res, key, certfile);
 	}
 
-	data = read_file(certfile, RF_BINARY, &size);
-
-	if (data == NULL) {
+	ret = gnutls_load_file(certfile, &cert);
+	if (ret < 0) {
 		gnutls_assert();
 		return GNUTLS_E_FILE_ERROR;
 	}
 
-	ret = read_cert_mem(res, key, data, size, type);
-	free(data);
+	ret = read_cert_mem(res, key, &cert, type);
+	free(cert.data);
 
 	return ret;
-
 }
 
 
@@ -569,9 +570,8 @@ _gnutls_read_key_file(gnutls_certificate_credentials_t res,
 	      const char *pass, unsigned int flags,
 	      gnutls_privkey_t *rkey)
 {
+	gnutls_datum_t dat;
 	int ret;
-	size_t size;
-	char *data;
 
 	if (_gnutls_url_is_known(keyfile)) {
 		if (gnutls_url_is_supported(keyfile)) {
@@ -589,16 +589,15 @@ _gnutls_read_key_file(gnutls_certificate_credentials_t res,
 			    (GNUTLS_E_UNIMPLEMENTED_FEATURE);
 	}
 
-	data = read_file(keyfile, RF_BINARY | RF_SENSITIVE, &size);
-
-	if (data == NULL) {
+	ret = gnutls_load_file(keyfile, &dat);
+	if (ret < 0) {
 		gnutls_assert();
 		return GNUTLS_E_FILE_ERROR;
 	}
 
-	ret = _gnutls_read_key_mem(res, data, size, type, pass, flags, rkey);
-	zeroize_key(data, size);
-	free(data);
+	ret = _gnutls_read_key_datum(res, &dat, type, pass, flags, rkey);
+	zeroize_key(dat.data, dat.size);
+	free(dat.data);
 
 	return ret;
 }
@@ -684,12 +683,11 @@ gnutls_certificate_set_x509_key_mem2(gnutls_certificate_credentials_t res,
 
 	/* this should be first
 	 */
-	if ((ret = _gnutls_read_key_mem(res, key ? key->data : NULL,
-				key ? key->size : 0, type, pass,
-				flags, &rkey)) < 0)
+	if ((ret = _gnutls_read_key_datum(res, key, type, pass,
+					  flags, &rkey)) < 0)
 		return ret;
 
-	if ((ret = read_cert_mem(res, rkey, cert->data, cert->size, type)) < 0) {
+	if ((ret = read_cert_mem(res, rkey, cert, type)) < 0) {
 		gnutls_privkey_deinit(rkey);
 		return ret;
 	}
@@ -1461,13 +1459,10 @@ int
     (gnutls_certificate_credentials_t res, const char *pkcs12file,
      gnutls_x509_crt_fmt_t type, const char *password) {
 	gnutls_datum_t p12blob;
-	size_t size;
 	int ret;
 
-	p12blob.data = (void *) read_file(pkcs12file, RF_BINARY | RF_SENSITIVE,
-					  &size);
-	p12blob.size = (unsigned int) size;
-	if (p12blob.data == NULL) {
+	ret = gnutls_load_file(pkcs12file, &p12blob);
+	if (ret < 0) {
 		gnutls_assert();
 		return GNUTLS_E_FILE_ERROR;
 	}

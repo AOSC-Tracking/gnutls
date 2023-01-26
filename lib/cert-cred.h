@@ -34,10 +34,17 @@ _gnutls_certificate_credential_append_keypair(gnutls_certificate_credentials_t r
 				       gnutls_pcert_st * crt, int nr);
 
 int
+_gnutls_read_key_datum(gnutls_certificate_credentials_t res,
+	     const gnutls_datum_t *key, gnutls_x509_crt_fmt_t type,
+	     const char *pass, unsigned int flags,
+	     gnutls_privkey_t *rkey);
+
+int
 _gnutls_read_key_mem(gnutls_certificate_credentials_t res,
 	     const void *key, int key_size, gnutls_x509_crt_fmt_t type,
 	     const char *pass, unsigned int flags,
-	     gnutls_privkey_t *rkey);
+	     gnutls_privkey_t *rkey)
+    _GNUTLS_GCC_ATTR_DEPRECATED;
 
 int
 _gnutls_read_key_file(gnutls_certificate_credentials_t res,

@@ -181,16 +181,13 @@ static gnutls_x509_crt_t load_cert(const char *cert_file)
         gnutls_x509_crt_t crt;
         int ret;
         gnutls_datum_t data;
-        size_t size;
 
         ret = gnutls_x509_crt_init(&crt);
         if (ret < 0)
                 exit(1);
 
-        data.data = (void *) read_file(cert_file, RF_BINARY, &size);
-        data.size = size;
-
-        if (!data.data) {
+        ret = gnutls_load_file(cert_file, &data);
+        if (ret < 0) {
                 fprintf(stderr, "Cannot open file: %s\n", cert_file);
                 exit(1);
         }

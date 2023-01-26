@@ -81,7 +81,8 @@ void generate_self_signed(common_info_st *);
 void generate_request(common_info_st *);
 static void print_certificate_info(gnutls_x509_crt_t crt, FILE * out,
 				   unsigned int all);
-static void verify_certificate(common_info_st * cinfo);
+static void verify_certificate(common_info_st * cinfo,
+			       unsigned int use_system_trust);
 
 static void privkey_to_rsa(common_info_st * cinfo);
 
@@ -94,7 +95,7 @@ static const char *outfile_name = NULL; /* to delete on exit */
 
 #define REQ_KEY_TYPE_DEFAULT GNUTLS_PK_RSA
 
-FILE *infile;
+static const char *infile_name = NULL;
 static unsigned int incert_format, outcert_format;
 static unsigned int req_key_type = REQ_KEY_TYPE_DEFAULT;
 gnutls_certificate_print_formats_t full_format = GNUTLS_CRT_PRINT_FULL;
@@ -1209,18 +1210,13 @@ static void update_signed_certificate(common_info_st * cinfo)
 	gnutls_x509_crt_deinit(crt);
 }
 
-static void load_infile(const char *file)
+static void dh_info_infile_outfile(common_info_st * ci)
 {
-	struct stat st;
-	if (stat(file, &st) == 0) {
-		fix_lbuffer(2*st.st_size);
-	}
+	gnutls_datum_t dat;
+	load_input(infile_name, &dat);
 
-	infile = fopen(file, "rb");
-	if (infile == NULL) {
-		fprintf(stderr, "Cannot open %s for reading\n", OPT_ARG(INFILE));
-		app_exit(1);
-	}
+	dh_info(&dat, outfile, ci);
+	gnutls_free(dat.data);
 }
 
 static void cmd_parser(int argc, char **argv)
@@ -1257,23 +1253,21 @@ static void cmd_parser(int argc, char **argv)
 	if (!HAVE_OPT(INFILE)) {
 		/* infile can be different option depending on command */
 		if (HAVE_OPT(CERTIFICATE_INFO) && HAVE_OPT(LOAD_CERTIFICATE)) {
-			load_infile(OPT_ARG(LOAD_CERTIFICATE));
+			infile_name = OPT_ARG(LOAD_CERTIFICATE);
 		} else if (HAVE_OPT(CRQ_INFO) && HAVE_OPT(LOAD_REQUEST)) {
-			load_infile(OPT_ARG(LOAD_REQUEST));
+			infile_name = OPT_ARG(LOAD_REQUEST);
 		} else if (HAVE_OPT(PUBKEY_INFO) && HAVE_OPT(LOAD_PUBKEY)) {
-			load_infile(OPT_ARG(LOAD_PUBKEY));
+			infile_name = OPT_ARG(LOAD_PUBKEY);
 		} else if (HAVE_OPT(KEY_INFO) && HAVE_OPT(LOAD_PRIVKEY)) {
-			load_infile(OPT_ARG(LOAD_PRIVKEY));
+			infile_name = OPT_ARG(LOAD_PRIVKEY);
 		} else if (HAVE_OPT(TO_RSA) && HAVE_OPT(LOAD_PRIVKEY)) {
-			load_infile(OPT_ARG(LOAD_PRIVKEY));
+			infile_name = OPT_ARG(LOAD_PRIVKEY);
 		} else if (HAVE_OPT(CRL_INFO) && HAVE_OPT(LOAD_CRL)) {
-			load_infile(OPT_ARG(LOAD_CRL));
-		} else
-			infile = stdin;
+			infile_name = OPT_ARG(LOAD_CRL);
+		}
 	} else {
-		load_infile(OPT_ARG(INFILE));
+		infile_name = OPT_ARG(INFILE);
 	}
-
 
 	fix_lbuffer(0);
 
@@ -1474,13 +1468,13 @@ static void cmd_parser(int argc, char **argv)
 	else if (HAVE_OPT(VERIFY_CHAIN))
 		verify_chain(&cinfo);
 	else if (HAVE_OPT(VERIFY))
-		verify_certificate(&cinfo);
+		verify_certificate(&cinfo, 1);
 	else if (HAVE_OPT(VERIFY_CRL))
 		verify_crl(&cinfo);
 	else if (HAVE_OPT(CERTIFICATE_INFO))
 		certificate_info(0, &cinfo);
 	else if (HAVE_OPT(DH_INFO))
-		dh_info(infile, outfile, &cinfo);
+		dh_info_infile_outfile(&cinfo);
 	else if (HAVE_OPT(CERTIFICATE_PUBKEY))
 		certificate_info(1, &cinfo);
 	else if (HAVE_OPT(KEY_INFO))
@@ -1538,19 +1532,12 @@ static void cmd_parser(int argc, char **argv)
 void certificate_info(int pubkey, common_info_st * cinfo)
 {
 	gnutls_x509_crt_t *crts = NULL;
-	size_t size;
 	gnutls_datum_t out;
 	int ret, i, count;
 	gnutls_datum_t pem;
 	unsigned int crt_num;
 
-	pem.data = (void *) fread_file(infile, 0, &size);
-	pem.size = size;
-
-	if (!pem.data) {
-		fprintf(stderr, "%s", infile ? "file" : "standard input");
-		app_exit(1);
-	}
+	load_input(infile_name, &pem);
 
 	ret =
 	    gnutls_x509_crt_list_import2(&crts, &crt_num, &pem, incert_format, 0);
@@ -1656,7 +1643,6 @@ void crl_info(common_info_st *cinfo)
 {
 	gnutls_x509_crl_t crl;
 	int ret;
-	size_t size;
 	gnutls_datum_t pem;
 
 	ret = gnutls_x509_crl_init(&crl);
@@ -1665,13 +1651,7 @@ void crl_info(common_info_st *cinfo)
 		app_exit(1);
 	}
 
-	pem.data = (void *) fread_file(infile, 0, &size);
-	pem.size = size;
-
-	if (!pem.data) {
-		fprintf(stderr, "%s", infile ? "file" : "standard input");
-		app_exit(1);
-	}
+	load_input(infile_name, &pem);
 
 	ret = gnutls_x509_crl_import(crl, &pem, incert_format);
 
@@ -1728,7 +1708,6 @@ void crq_info(common_info_st *cinfo)
 {
 	gnutls_x509_crq_t crq;
 	int ret;
-	size_t size;
 	gnutls_datum_t pem;
 
 	ret = gnutls_x509_crq_init(&crq);
@@ -1737,13 +1716,7 @@ void crq_info(common_info_st *cinfo)
 		app_exit(1);
 	}
 
-	pem.data = (void *) fread_file(infile, 0, &size);
-	pem.size = size;
-
-	if (!pem.data) {
-		fprintf(stderr, "%s", infile ? "file" : "standard input");
-		app_exit(1);
-	}
+	load_input(infile_name, &pem);
 
 	ret = gnutls_x509_crq_import(crq, &pem, incert_format);
 
@@ -1761,14 +1734,10 @@ void crq_info(common_info_st *cinfo)
 void privkey_info(common_info_st * cinfo)
 {
 	gnutls_x509_privkey_t key;
-	size_t size;
 	int ret;
 	gnutls_datum_t pem;
 	const char *pass;
 	unsigned int flags = 0;
-
-	size = fread(lbuffer, 1, lbuffer_size - 1, infile);
-	lbuffer[size] = 0;
 
 	ret = gnutls_x509_privkey_init(&key);
 	if (ret < 0) {
@@ -1776,8 +1745,7 @@ void privkey_info(common_info_st * cinfo)
 		app_exit(1);
 	}
 
-	pem.data = lbuffer;
-	pem.size = size;
+	load_input(infile_name, &pem);
 
 	ret =
 	    gnutls_x509_privkey_import2(key, &pem, incert_format, NULL, GNUTLS_PKCS_PLAIN);
@@ -1818,15 +1786,11 @@ void privkey_info(common_info_st * cinfo)
 static void privkey_to_rsa(common_info_st * cinfo)
 {
 	gnutls_x509_privkey_t key;
-	size_t size;
 	int ret;
 	gnutls_datum_t pem;
 	const char *pass;
 	unsigned int flags = 0;
 	gnutls_datum_t out;
-
-	size = fread(lbuffer, 1, lbuffer_size - 1, infile);
-	lbuffer[size] = 0;
 
 	ret = gnutls_x509_privkey_init(&key);
 	if (ret < 0) {
@@ -1834,8 +1798,7 @@ static void privkey_to_rsa(common_info_st * cinfo)
 		app_exit(1);
 	}
 
-	pem.data = lbuffer;
-	pem.size = size;
+	load_input(infile_name, &pem);
 
 	ret =
 	    gnutls_x509_privkey_import2(key, &pem, incert_format, NULL, GNUTLS_PKCS_PLAIN);
@@ -2246,23 +2209,10 @@ static int detailed_verification(gnutls_x509_crt_t cert,
 
 static void load_data(common_info_st *cinfo, gnutls_datum_t *data)
 {
-	FILE *fp;
-	size_t size;
-
-	fp = fopen(cinfo->data_file, "r");
-	if (fp == NULL) {
-		fprintf(stderr, "Could not open %s\n", cinfo->data_file);
-		app_exit(1);
-	}
-
-	data->data = (void *) fread_file(fp, 0, &size);
-	if (data->data == NULL) {
+	if (gnutls_load_file(cinfo->data_file, data) < 0) {
 		fprintf(stderr, "Error reading data file");
 		app_exit(1);
 	}
-
-	data->size = size;
-	fclose(fp);
 }
 
 static gnutls_x509_trust_list_t load_tl(common_info_st * cinfo)
@@ -2308,9 +2258,8 @@ static gnutls_x509_trust_list_t load_tl(common_info_st * cinfo)
 /* Loads from a certificate chain, the last certificate on the
  * trusted list. In addition it will load any CRLs if present.
  */
-static gnutls_x509_trust_list_t load_tl_from_cert_chain(const char *cert, int cert_size)
+static gnutls_x509_trust_list_t load_tl_from_cert_chain(const gnutls_datum_t *cert)
 {
-	gnutls_datum_t tmp;
 	gnutls_x509_crt_t *x509_cert_list = NULL;
 	gnutls_x509_crl_t *x509_crl_list = NULL;
 	unsigned x509_ncerts, x509_ncrls = 0;
@@ -2326,10 +2275,7 @@ static gnutls_x509_trust_list_t load_tl_from_cert_chain(const char *cert, int ce
 		app_exit(1);
 	}
 
-	tmp.data = (void *) cert;
-	tmp.size = cert_size;
-
-	ret = gnutls_x509_crt_list_import2(&x509_cert_list, &x509_ncerts, &tmp, GNUTLS_X509_FMT_PEM, 0);
+	ret = gnutls_x509_crt_list_import2(&x509_cert_list, &x509_ncerts, cert, GNUTLS_X509_FMT_PEM, 0);
 	if (ret < 0 || x509_ncerts < 1) {
 		fprintf(stderr, "error parsing CRTs: %s\n",
 			gnutls_strerror(ret));
@@ -2338,7 +2284,7 @@ static gnutls_x509_trust_list_t load_tl_from_cert_chain(const char *cert, int ce
 
 	ret =
 	    gnutls_x509_crl_list_import2(&x509_crl_list,
-					 &x509_ncrls, &tmp,
+					 &x509_ncrls, cert,
 					 GNUTLS_X509_FMT_PEM, 0);
 	if (ret < 0) {
 		x509_crl_list = NULL;
@@ -2384,14 +2330,13 @@ static gnutls_x509_trust_list_t load_tl_from_cert_chain(const char *cert, int ce
  * If @system is non-zero then the system's CA will be used.
  */
 static int
-_verify_x509_mem(const void *cert, int cert_size, common_info_st *cinfo,
+_verify_x509_mem(const gnutls_datum_t *cert, common_info_st *cinfo,
 		 unsigned use_system_trust, /* if ca_file == NULL */
 		 const char *purpose,
 		 const char *hostname, const char *email)
 {
 	int ret;
 	unsigned i;
-	gnutls_datum_t tmp;
 	gnutls_x509_crt_t *x509_cert_list = NULL;
 	unsigned int x509_ncerts;
 	gnutls_x509_trust_list_t list;
@@ -2405,18 +2350,15 @@ _verify_x509_mem(const void *cert, int cert_size, common_info_st *cinfo,
 		}
 
 	} else {
-		list = load_tl_from_cert_chain(cert, cert_size);
+		list = load_tl_from_cert_chain(cert);
 		if (list == NULL) {
 			fprintf(stderr, "error loading trust list\n");
 		}
 	}
 
-	tmp.data = (void *) cert;
-	tmp.size = cert_size;
-
 	ret =
 	    gnutls_x509_crt_list_import2(&x509_cert_list,
-					 &x509_ncerts, &tmp,
+					 &x509_ncerts, cert,
 					 GNUTLS_X509_FMT_PEM, 0);
 	if (ret < 0 || x509_ncerts < 1) {
 		fprintf(stderr, "error parsing CRTs: %s\n",
@@ -2519,49 +2461,27 @@ static void print_verification_res(FILE * out, unsigned int output)
 
 static void verify_chain(common_info_st * cinfo)
 {
-	char *buf;
-	size_t size;
-
 	if (cinfo->ca != NULL) {
 		fprintf(stderr, "This option cannot be combined with --load-ca-certificate\n");
 		app_exit(1);
 	}
 
-	buf = (void *) fread_file(infile, 0, &size);
-	if (buf == NULL) {
-		fprintf(stderr, "Error reading certificate chain");
-		app_exit(1);
-	}
-
-	_verify_x509_mem(buf, size, cinfo, 0, OPT_ARG(VERIFY_PURPOSE),
-			 OPT_ARG(VERIFY_HOSTNAME), OPT_ARG(VERIFY_EMAIL));
-	free(buf);
+	verify_certificate(cinfo, 0);
 }
 
-static void verify_certificate(common_info_st * cinfo)
+static void verify_certificate(common_info_st * cinfo, unsigned int use_system_trust)
 {
-	char *cert;
-	char *cas = NULL;
-	size_t cert_size;
+	gnutls_datum_t certs;
+	load_input(infile_name, &certs);
 
-	cert = (void *) fread_file(infile, 0, &cert_size);
-	if (cert == NULL) {
-		fprintf(stderr, "Error reading certificate chain");
-		app_exit(1);
-	}
-
-	_verify_x509_mem(cert, cert_size, cinfo, 1,
+	_verify_x509_mem(&certs, cinfo, use_system_trust,
 			 OPT_ARG(VERIFY_PURPOSE),
 			 OPT_ARG(VERIFY_HOSTNAME), OPT_ARG(VERIFY_EMAIL));
-	free(cert);
-	free(cas);
-
-
+	free(certs.data);
 }
 
 void verify_crl(common_info_st * cinfo)
 {
-	size_t size;
 	gnutls_datum_t dn;
 	unsigned int output;
 	int ret, rc;
@@ -2587,13 +2507,7 @@ void verify_crl(common_info_st * cinfo)
 		app_exit(1);
 	}
 
-	pem.data = (void *) fread_file(infile, 0, &size);
-	pem.size = size;
-
-	if (!pem.data) {
-		fprintf(stderr, "%s", infile ? "file" : "standard input");
-		app_exit(1);
-	}
+	load_input(infile_name, &pem);
 
 	ret = gnutls_x509_crl_import(crl, &pem, incert_format);
 	free(pem.data);
@@ -2658,7 +2572,6 @@ void verify_pkcs7(common_info_st * cinfo, const char *purpose, unsigned display_
 {
 	gnutls_pkcs7_t pkcs7;
 	int ret, ecode;
-	size_t size;
 	gnutls_datum_t data, detached = {NULL,0};
 	gnutls_datum_t tmp = {NULL,0};
 	int i;
@@ -2675,13 +2588,7 @@ void verify_pkcs7(common_info_st * cinfo, const char *purpose, unsigned display_
 		app_exit(1);
 	}
 
-	data.data = (void *) fread_file(infile, 0, &size);
-	data.size = size;
-
-	if (!data.data) {
-		fprintf(stderr, "%s", infile ? "file" : "standard input");
-		app_exit(1);
-	}
+	load_input(infile_name, &data);
 
 	ret = gnutls_pkcs7_import(pkcs7, &data, cinfo->incert_format);
 	free(data.data);
@@ -2799,13 +2706,7 @@ void pkcs7_sign(common_info_st * cinfo, unsigned embed)
 		app_exit(1);
 	}
 
-	data.data = (void *) fread_file(infile, 0, &size);
-	data.size = size;
-
-	if (!data.data) {
-		fprintf(stderr, "%s", infile ? "file" : "standard input");
-		app_exit(1);
-	}
+	load_input(infile_name, &data);
 
 	crts = load_cert_list(1, &crt_size, cinfo);
 	key = load_private_key(1, cinfo);
@@ -3408,7 +3309,6 @@ void pkcs12_info(common_info_st * cinfo)
 	unsigned int salt_size;
 	unsigned int mac_iter;
 	int result;
-	size_t size;
 	gnutls_datum_t data;
 	const char *pass;
 	int indx, fail = 0;
@@ -3419,13 +3319,7 @@ void pkcs12_info(common_info_st * cinfo)
 		app_exit(1);
 	}
 
-	data.data = (void *) fread_file(infile, 0, &size);
-	data.size = size;
-
-	if (!data.data) {
-		fprintf(stderr, "%s", infile ? "file" : "standard input");
-		app_exit(1);
-	}
+	load_input(infile_name, &data);
 
 	result = gnutls_pkcs12_import(pkcs12, &data, incert_format, 0);
 	free(data.data);
@@ -3605,16 +3499,8 @@ void pkcs8_info_int(gnutls_datum_t *data, unsigned format,
 
 void pkcs8_info(void)
 {
-	size_t size;
 	gnutls_datum_t data;
-
-	data.data = (void *) fread_file(infile, 0, &size);
-	data.size = size;
-
-	if (!data.data) {
-		fprintf(stderr, "%s", infile ? "file" : "standard input");
-		app_exit(1);
-	}
+	load_input(infile_name, &data);
 
 	pkcs8_info_int(&data, incert_format, 0, outfile, "");
 	free(data.data);
@@ -3633,13 +3519,7 @@ void pkcs7_info(common_info_st *cinfo, unsigned display_data)
 		app_exit(1);
 	}
 
-	data.data = (void *) fread_file(infile, 0, &size);
-	data.size = size;
-
-	if (!data.data) {
-		fprintf(stderr, "%s", infile ? "file" : "standard input");
-		app_exit(1);
-	}
+	load_input(infile_name, &data);
 
 	ret = gnutls_pkcs7_import(pkcs7, &data, incert_format);
 	free(data.data);
@@ -3699,6 +3579,7 @@ void smime_to_pkcs7(void)
 	size_t linesize = 0;
 	char *lineptr = NULL;
 	ssize_t len;
+	FILE *infile = infile_name ? fopen(infile_name, "rb") : stdin;
 
 	/* Find body. We do not handle non-b64 Content-Transfer-Encoding. */
 	do {
@@ -3738,6 +3619,9 @@ void smime_to_pkcs7(void)
 	fprintf(outfile, "%s", "-----END PKCS7-----\n");
 
 	free(lineptr);
+
+	if (infile_name)
+		fclose(infile);
 }
 
 /* Tries to find a public key in the provided options or stdin
@@ -3750,7 +3634,6 @@ gnutls_pubkey_t find_pubkey(gnutls_x509_crt_t crt, common_info_st * cinfo)
 	gnutls_privkey_t privkey = NULL;
 	gnutls_x509_crq_t crq = NULL;
 	int ret;
-	size_t size;
 	gnutls_datum_t pem;
 
 	ret = gnutls_pubkey_init(&pubkey);
@@ -3802,13 +3685,7 @@ gnutls_pubkey_t find_pubkey(gnutls_x509_crt_t crt, common_info_st * cinfo)
 			pubkey = load_pubkey(0, cinfo);
 
 			if (pubkey == NULL) { /* load from stdin */
-				pem.data = (void *) fread_file(infile, 0, &size);
-				pem.size = size;
-
-				if (!pem.data) {
-					fprintf(stderr, "%s", infile ? "file" : "standard input");
-					app_exit(1);
-				}
+				load_input(infile_name, &pem);
 
 				ret = gnutls_pubkey_init(&pubkey);
 				if (ret < 0) {
@@ -3946,13 +3823,7 @@ void certificate_fpr(common_info_st * cinfo)
 	crt = load_cert(0, cinfo);
 
 	if (crt == NULL) {
-		pem.data = (void *) fread_file(infile, 0, &size);
-		pem.size = size;
-
-		if (!pem.data) {
-			fprintf(stderr, "%s", infile ? "file" : "standard input");
-			app_exit(1);
-		}
+		load_input(infile_name, &pem);
 
 		crt_num = 1;
 		ret =
