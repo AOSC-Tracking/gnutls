@@ -53,6 +53,8 @@
 #include "ext/cookie.h"
 #include "ext/early_data.h"
 #include "ext/record_size_limit.h"
+#include <ext/ech.h>
+#include <ext/ech_outer_exts.h>
 #include "extv.h"
 #include "num.h"
 #include "ext/client_cert_type.h"
@@ -103,6 +105,10 @@ static hello_ext_entry_st const *extfunc[MAX_EXT_TYPES + 1] = {
 	[GNUTLS_EXTENSION_MAX_RECORD_SIZE] = &ext_mod_max_record_size,
 	[GNUTLS_EXTENSION_PSK_KE_MODES] = &ext_mod_psk_ke_modes,
 	[GNUTLS_EXTENSION_COMPRESS_CERTIFICATE] = &ext_mod_compress_certificate,
+#ifdef ENABLE_ECH
+	[GNUTLS_EXTENSION_ECH] = &ext_mod_ech,
+	[GNUTLS_EXTENSION_ECH_OUTER_EXTS] = &ext_mod_ech_outer_exts,
+#endif
 	[GNUTLS_EXTENSION_PRE_SHARED_KEY] = &ext_mod_pre_shared_key,
 	/* This must be the last extension registered.
 	 */

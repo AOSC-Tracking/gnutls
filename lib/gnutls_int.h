@@ -406,6 +406,8 @@ typedef enum extensions_t {
 	GNUTLS_EXTENSION_RECORD_SIZE_LIMIT,
 	GNUTLS_EXTENSION_MAX_RECORD_SIZE,
 	GNUTLS_EXTENSION_COMPRESS_CERTIFICATE,
+	GNUTLS_EXTENSION_ECH,
+	GNUTLS_EXTENSION_ECH_OUTER_EXTS,
 	/*
 	 * pre_shared_key and dumbfw must always be the last extensions,
 	 * in that order */

@@ -1275,6 +1275,9 @@ fi
 if test "$ac_enable_heartbeat" = yes; then
 	tls_features="$tls_features heartbeat"
 fi
+if test "$ac_enable_ech" = yes; then
+        tls_features="$tls_features ech"
+fi
 tls_features=`eval 'expr "$tls_features" : " \(.*\)"'`
 AC_DEFINE_UNQUOTED([TLS_FEATURES], ["$tls_features"],
 	[The enabled TLS features])
@@ -1397,6 +1400,7 @@ if features are disabled)
   Anon auth support:    $ac_enable_anon
   Heartbeat support:    $ac_enable_heartbeat
   IDNA support:         $idna_support
+  ECH support:          $ac_enable_ech
   Non-SuiteB curves:    $enable_non_suiteb
   FIPS140 mode:         $enable_fips
   Strict DER time:	$ac_strict_der_time

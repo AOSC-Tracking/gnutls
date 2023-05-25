@@ -61,3 +61,8 @@ endif
 if ENABLE_DTLS_SRTP
 libgnutls_ext_la_SOURCES += srtp.c srtp.h
 endif
+
+if ENABLE_ECH
+libgnutls_ext_la_SOURCES += ech.c ech.h \
+	ech_outer_exts.c ech_outer_exts.h
+endif

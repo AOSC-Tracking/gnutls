@@ -400,6 +400,23 @@ LIBTASN1_MINIMUM=4.9
   fi
   AM_CONDITIONAL(ENABLE_OCSP, test "$ac_enable_ocsp" != "no")
 
+  # For ECH
+  AC_MSG_CHECKING([whether to disable ECH extension])
+  AC_ARG_ENABLE(ech-support,
+    AS_HELP_STRING([--disable-ech-support],
+                   [disable support for the encrypted client hello (ECH) extension]),
+    ac_enable_ech=$enableval, ac_enable_ech=yes)
+  if test x$ac_enable_ech != xno; then
+   AC_MSG_RESULT(no)
+   AC_DEFINE([ENABLE_ECH], 1, [enable ECH support])
+  else
+   ac_full=0
+   AC_MSG_RESULT(yes)
+  fi
+  AM_CONDITIONAL(ENABLE_ECH, test "$ac_enable_ech" != "no")
+
+
+
   # For storing integers in pointers without warnings
   # https://developer.gnome.org/doc/API/2.0/glib/glib-Type-Conversion-Macros.html#desc
   AC_CHECK_SIZEOF(void *)
