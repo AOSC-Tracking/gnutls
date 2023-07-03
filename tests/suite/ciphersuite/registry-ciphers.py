@@ -1,4 +1,4 @@
-var registry_ciphersuites = {
+registry_ciphersuites = {
 	0x0000: "TLS_NULL_WITH_NULL_NULL",
 	0x0001: "TLS_RSA_WITH_NULL_MD5",
 	0x0002: "TLS_RSA_WITH_NULL_SHA",
@@ -313,4 +313,4 @@ var registry_ciphersuites = {
 	0xC0A9: "TLS_PSK_WITH_AES_256_CCM_8",
 	0xC0AA: "TLS_PSK_DHE_WITH_AES_128_CCM_8",
 	0xC0AB: "TLS_PSK_DHE_WITH_AES_256_CCM_8",
-};
+}
