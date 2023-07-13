@@ -881,6 +881,7 @@ typedef struct {
 
 	uint8_t master_secret[GNUTLS_MASTER_SIZE];
 	uint8_t client_random[GNUTLS_RANDOM_SIZE];
+	uint8_t client_inner_random[GNUTLS_RANDOM_SIZE];
 	uint8_t server_random[GNUTLS_RANDOM_SIZE];
 	uint8_t session_id[GNUTLS_MAX_SESSION_ID_SIZE];
 	uint8_t session_id_size;
@@ -1193,9 +1194,10 @@ typedef struct {
 	/* holds all the parsed data received by the record layer */
 	mbuffer_head_st record_buffer;
 
-	int handshake_hash_buffer_prev_len; /* keeps the length of handshake_hash_buffer, excluding
-						 * the last received message */
+	int handshake_hash_buffer_prev_len; /* keeps the length of handshake_hash_buffer, excluding the last received message */
+	int handshake_hash_buffer_inner_prev_len;
 	unsigned handshake_hash_buffer_client_hello_len; /* if non-zero it is the length of data until the client hello message */
+	unsigned handshake_hash_buffer_inner_client_hello_len;
 	unsigned handshake_hash_buffer_client_kx_len; /* if non-zero it is the length of data until the
 							 * the client key exchange message */
 	unsigned handshake_hash_buffer_server_finished_len; /* if non-zero it is the length of data until the
@@ -1205,6 +1207,7 @@ typedef struct {
 	gnutls_buffer_st
 		handshake_hash_buffer; /* used to keep the last received handshake
 						 * message */
+	gnutls_buffer_st handshake_hash_buffer_inner;
 
 	bool resumable; /* if we can resume that session */
 
@@ -1655,6 +1658,38 @@ typedef struct {
 
 	/* Compression method for certificate compression */
 	gnutls_compression_method_t compress_certificate_method;
+
+	bool ech_enabled;
+#ifdef ENABLE_ECH
+	struct {
+		bool greased;
+		bool accepted;
+
+		uint8_t *enc;
+		size_t enc_len;
+		struct ech_config_st *config;
+		struct ech_hpke_suite_st *hpke_suite;
+
+		/* Generating Outer or Inner clientHello Extensions for ECH */
+		// TODO: might be able to optimize
+		enum {
+			ECH_GEN_OUTER = 0,
+			ECH_GEN_INNER,
+			ECH_GEN_ENCODED_INNER,
+			ECH_GEN_AAD
+		} gen_ext;
+
+		/* ClientHelloOuter gnutls_extension_ech payload length */
+		size_t outer_ech_payload_len;
+
+		/* Keeps the ordered extensions to compress */
+		uint16_t outer_exts[MAX_EXT_TYPES];
+		uint8_t outer_exts_len;
+	} ech;
+
+	/* This stores serialized extension data*/
+	gnutls_buffer_st sext_data[MAX_EXT_TYPES];
+#endif
 
 	/* If you add anything here, check _gnutls_handshake_internal_state_clear().
 	 */

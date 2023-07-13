@@ -56,6 +56,10 @@
 #include "locks.h"
 #include "kx.h"
 
+#ifdef ENABLE_ECH
+#include <ext/ech.h>
+#endif
+
 /* to be used by supplemental data support to disable TLS1.3
  * when supplemental data have been globally registered */
 unsigned _gnutls_disable_tls13 = 0;
@@ -724,6 +728,25 @@ int gnutls_init(gnutls_session_t *session, unsigned int flags)
 #endif
 	}
 
+#ifdef ENABLE_ECH
+	if (!IS_SERVER((*session))) {
+		/* TODO:Allow test cases to pass */
+		(*session)->internals.ech_enabled = false;
+
+		(*session)->internals.ech.greased = false;
+		(*session)->internals.ech.accepted = false;
+
+		for (unsigned int i = 0; i < MAX_EXT_TYPES; i++) {
+			_gnutls_buffer_init(
+				&(*session)->internals.sext_data[i]);
+		}
+	} else {
+		(*session)->internals.ech_enabled = false;
+	}
+#else
+	(*session)->internals.ech_enabled = false;
+#endif
+
 	/* session tickets in server side are enabled by setting a key */
 	if (flags & GNUTLS_SERVER)
 		flags |= GNUTLS_NO_TICKETS;
@@ -826,6 +849,21 @@ void gnutls_deinit(gnutls_session_t session)
 	gnutls_memset(&session->key.initial_stek, 0, TICKET_MASTER_KEY_SIZE);
 	_gnutls_memory_mark_undefined(session->key.initial_stek,
 				      TICKET_MASTER_KEY_SIZE);
+#ifdef ENABLE_ECH
+	gnutls_free(session->internals.ech.enc);
+	gnutls_free(session->internals.ech.hpke_suite);
+	if (session->internals.ech.config) {
+		gnutls_free(session->internals.ech.config->raw);
+		gnutls_free(session->internals.ech.config->pk);
+		gnutls_free(session->internals.ech.config->public_name);
+		gnutls_free(session->internals.ech.config->hpke_suites);
+		gnutls_free(session->internals.ech.config);
+	}
+
+	for (i = 0; i < MAX_EXT_TYPES; i++) {
+		_gnutls_buffer_clear(&session->internals.sext_data[i]);
+	}
+#endif
 
 	gnutls_mutex_deinit(&session->internals.post_negotiation_lock);
 	gnutls_mutex_deinit(&session->internals.epoch_lock);

@@ -130,6 +130,7 @@ libcrypto_la_SOURCES += \
 	$(NULL)
 endif
 
+if ENABLE_ECH
 libcrypto_la_SOURCES += \
 	hpke/hpke.c hpke/hpke-types.c hpke/hpke.h hpke/hpke-internal.h \
 	hpke/hpke-aead-aes128.c hpke/hpke-aead-export.c \
@@ -138,3 +139,4 @@ libcrypto_la_SOURCES += \
 	hpke/hpke-dhkem-p256.c hpke/hpke-dhkem-x25519.c hpke/hpke-dhkem.c \
 	hpke/hpke-gmp.c hpke/hpke-gmp.h \
 	hpke/nettle-alloca.h
+endif

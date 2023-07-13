@@ -19,18 +19,13 @@
  *
  */
 
-#include "gnutls_int.h"
 #include <ext/ech_outer_exts.h>
 
-static int _gnutls_ech_outer_exts_recv_params(gnutls_session_t session,
-					      const uint8_t *data,
-					      size_t data_size);
 static int _gnutls_ech_outer_exts_send_params(gnutls_session_t session,
 					      gnutls_buffer_st *extdata);
-static void _gnutls_ech_outer_exts_deinit_data(gnutls_ext_priv_data_t priv);
 
 const hello_ext_entry_st ext_mod_ech_outer_exts = {
-	.name = "Ech Outer Extensions",
+	.name = "ECH Outer Extensions",
 	.tls_id = 0xfd00,
 	.gid = GNUTLS_EXTENSION_ECH_OUTER_EXTS,
 	.client_parse_point = GNUTLS_EXT_TLS,
@@ -38,25 +33,24 @@ const hello_ext_entry_st ext_mod_ech_outer_exts = {
 	.validity = GNUTLS_EXT_FLAG_TLS | GNUTLS_EXT_FLAG_CLIENT_HELLO |
 		    GNUTLS_EXT_FLAG_TLS13_SERVER_HELLO | GNUTLS_EXT_FLAG_EE |
 		    GNUTLS_EXT_FLAG_HRR,
-	.recv_func = _gnutls_ech_outer_exts_recv_params,
 	.send_func = _gnutls_ech_outer_exts_send_params,
-	.deinit_func = _gnutls_ech_outer_exts_deinit_data,
 	.cannot_be_overriden = 1
 };
 
-static int _gnutls_ech_outer_exts_recv_params(gnutls_session_t session,
-					      const uint8_t *data,
-					      size_t data_size)
-{
-	return 0;
-}
 static int _gnutls_ech_outer_exts_send_params(gnutls_session_t session,
 					      gnutls_buffer_st *extdata)
 {
-	return GNUTLS_E_INT_RET_0;
-}
+	if (!IS_SERVER(session)) {
+		if (session->internals.ech.gen_ext == ECH_GEN_ENCODED_INNER) {
+			size_t len = session->internals.ech.outer_exts_len;
 
-static void _gnutls_ech_outer_exts_deinit_data(gnutls_ext_priv_data_t priv)
-{
-	gnutls_free(priv);
+			_gnutls_buffer_append_prefix(extdata, 8, 2);
+			for (size_t i = 0; i < len; i++) {
+				_gnutls_buffer_append_prefix(
+					extdata, 16,
+					session->internals.ech.outer_exts[i]);
+			}
+		}
+	}
+	return 0;
 }

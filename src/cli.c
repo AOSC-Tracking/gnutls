@@ -840,6 +840,59 @@ gnutls_session_t init_tls_session(const char *host)
 	}
 #endif
 
+#ifdef ENABLE_ECH
+	/* enabling ech only on having this ech-configs-file option allows gnutls
+	   test cases */
+
+	if (!ENABLED_OPT(DISABLE_ECH) && HAVE_OPT(ECH_CONFIGS_FILE)) {
+		gnutls_ech_enable(session, 0);
+
+		gnutls_datum_t b64_data;
+		gnutls_datum_t data;
+		gnutls_ech_config_list_t configs = NULL;
+
+		ret = gnutls_load_file(OPT_ARG(ECH_CONFIGS_FILE), &b64_data);
+		if (ret != GNUTLS_E_SUCCESS) {
+			fprintf(stderr, "\033[1;31mECH: %s, %s\033[0m\n",
+				OPT_ARG(ECH_CONFIGS_FILE),
+				gnutls_strerror(ret));
+		} else {
+			ret = gnutls_pem_base64_decode2(NULL, &b64_data, &data);
+			if (ret != GNUTLS_E_SUCCESS) {
+				fprintf(stderr,
+					"\033[1;31mECH: %s, %s\033[0m\n",
+					OPT_ARG(ECH_CONFIGS_FILE),
+					gnutls_strerror(ret));
+
+			} else {
+				ret = gnutls_ech_config_list_init(&configs);
+				if (ret < 0) {
+					fprintf(stderr, "[ECH]: %s\n",
+						gnutls_strerror(ret));
+					exit(1);
+				}
+
+				ret = gnutls_ech_config_list_parse(configs,
+								   &data);
+				if (ret < 0) {
+					fprintf(stderr, "[ECH]: %s\n",
+						gnutls_strerror(ret));
+					exit(1);
+				}
+
+				ret = gnutls_session_set_ech_config(session,
+								    configs);
+				if (ret < 0) {
+					fprintf(stderr, "[ECH]: %s\n",
+						gnutls_strerror(ret));
+					exit(1);
+				}
+			}
+		}
+	}
+
+#endif
+
 	return session;
 }
 

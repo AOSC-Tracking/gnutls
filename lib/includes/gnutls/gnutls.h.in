@@ -3309,6 +3309,19 @@ typedef enum {
 gnutls_transport_ktls_enable_flags_t
 gnutls_transport_is_ktls_enabled(gnutls_session_t session);
 
+/* ECH stuff */
+typedef struct ech_config_list_st *gnutls_ech_config_list_t;
+
+int gnutls_ech_config_list_init(gnutls_ech_config_list_t *configs);
+int gnutls_ech_config_list_parse(gnutls_ech_config_list_t configs,
+				 const gnutls_datum_t *raw_data);
+int gnutls_session_set_ech_config(gnutls_session_t session,
+				  const gnutls_ech_config_list_t configs);
+void gnutls_ech_config_list_deinit(gnutls_ech_config_list_t configs);
+
+void gnutls_ech_enable(gnutls_session_t session, unsigned int type);
+void gnutls_ech_disable(gnutls_session_t session);
+
 /* Gnutls error codes. The mapping to a TLS alert is also shown in
    * comments.
    */

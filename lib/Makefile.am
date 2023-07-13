@@ -89,6 +89,10 @@ if ENABLE_GOST
 COBJECTS += vko.c
 endif
 
+if ENABLE_ECH
+COBJECTS += system/ech.c
+endif
+
 if ENABLE_TPM2
 COBJECTS += tpm2.c tpm2.h tpm2_esys.c
 endif

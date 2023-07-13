@@ -23,7 +23,56 @@
 #define GNUTLS_LIB_EXT_ECH_H
 
 #include <hello_ext.h>
-
 extern const hello_ext_entry_st ext_mod_ech;
+
+#include <nettle/hpke/hpke.h>
+#define ECH_MAX_CONFIGS 64
+typedef struct ech_hpke_suite_st {
+	uint16_t kdf_id;
+	uint16_t aead_id;
+} ech_hpke_suite_t;
+
+typedef struct ech_config_st {
+	size_t raw_len;
+	uint8_t *raw;
+
+	uint16_t version;
+	size_t length;
+	/* If version is 0xfe0d else this field will be empty */
+
+	uint8_t config_id;
+	uint16_t kem_id;
+	size_t pk_len;
+	uint8_t *pk;
+	size_t hpke_suites_len;
+	ech_hpke_suite_t *hpke_suites;
+
+	size_t max_name_len;
+	char *public_name;
+
+	size_t exts_len;
+	uint8_t *exts;
+} ech_config_t;
+
+typedef struct ech_config_list_st {
+	ech_config_t **arr;
+	size_t len; /* number of different ech config */
+} ech_config_list_t;
+
+typedef enum {
+	OUTER = 0,
+	INNER
+} ech_client_hello_t;
+
+typedef struct {
+	uint8_t type;
+	/* if type is outer */
+	ech_hpke_suite_t hpke_suite;
+	uint8_t config_id;
+	size_t enc_len;
+	uint8_t *enc;
+	size_t payload_len;
+	uint8_t *payload;
+} ech_ext_st;
 
 #endif /* GNUTLS_LIB_EXT_ECH_H */

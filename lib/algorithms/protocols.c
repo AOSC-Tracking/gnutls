@@ -385,6 +385,14 @@ int _gnutls_write_supported_versions(gnutls_session_t session, uint8_t *buffer,
 				if (p->only_extension)
 					at_least_one_new = 1;
 
+#ifdef ENABLE_ECH
+				if (session->internals.ech_enabled &&
+				    (p->id < GNUTLS_TLS1_3 ||
+				     p->id > GNUTLS_DTLS_VERSION_MIN)) {
+					continue;
+				}
+#endif
+
 				if (buffer_size > 2) {
 					_gnutls_debug_log(
 						"Advertizing version %d.%d\n",

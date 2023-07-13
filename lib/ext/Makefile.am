@@ -63,6 +63,7 @@ libgnutls_ext_la_SOURCES += srtp.c srtp.h
 endif
 
 if ENABLE_ECH
-libgnutls_ext_la_SOURCES += ech.c ech.h \
-	ech_outer_exts.c ech_outer_exts.h
+libgnutls_ext_la_SOURCES += ech.c ech.h ech_config.h \
+	ech_outer_exts.c ech_outer_exts.h \
+	ech_utils.c ech_utils.h
 endif
