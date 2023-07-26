@@ -95,3 +95,13 @@ libcrypto_la_SOURCES += \
 	gost/acpkm.c gost/acpkm.h \
 	gost/cmac.h gost/cmac-magma.c gost/cmac-kuznyechik.c
 endif
+
+libcrypto_la_SOURCES += \
+	hpke/hpke.c hpke/hpke-types.c hpke/hpke.h hpke/hpke-internal.h \
+	hpke/hpke-aead-aes128.c hpke/hpke-aead-export.c \
+	hpke/hpke-hkdf.c hpke/hpke-hkdf-kem.c hpke/hpke-hkdf-sha256.c \
+	hpke/hpke-hkdf-hpke.c \
+	hpke/hpke-dhkem-p256.c hpke/hpke-dhkem-x25519.c hpke/hpke-dhkem.c \
+	hpke/hpke-gmp.c hpke/hpke-gmp.h \
+	hpke/nettle-alloca.h
+
