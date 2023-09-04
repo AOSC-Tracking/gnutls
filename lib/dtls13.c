@@ -63,14 +63,17 @@ int _dtls13_encrypt_seq_num(uint16_t *sn_bits, uint8_t sn_bits_size,
 			    record_parameters_st *params, uint8_t read)
 {
 	int ret;
-	gnutls_cipher_hd_t cipher;
+	const uint8_t *buf;
 	uint8_t dec_text[16];
 	uint8_t empty_iv[MAX_CIPHER_IV_SIZE];
 
-	memset(empty_iv, 0, MAX_CIPHER_IV_SIZE);
+	gnutls_cipher_hd_t cipher;
+	gnutls_cipher_algorithm_t cipher_alg;
 
 	gnutls_datum_t key;
-	gnutls_datum_t iv = {empty_iv, sizeof(empty_iv)};
+	gnutls_datum_t iv = {NULL, MAX_CIPHER_IV_SIZE};
+
+	memset(empty_iv, 0, MAX_CIPHER_IV_SIZE);
 
 	if (read) {
 		key.data = params->read.sn_key;
@@ -80,14 +83,24 @@ int _dtls13_encrypt_seq_num(uint16_t *sn_bits, uint8_t sn_bits_size,
 		key.size = params->write.sn_key_size;
 	}
 
+	if (params->cipher->id == GNUTLS_CIPHER_CHACHA20_POLY1305) {
+		cipher_alg = GNUTLS_CIPHER_CHACHA20_32;
+		iv.data = ciphertext;
+		buf = empty_iv;
+	} else {
+		cipher_alg = GNUTLS_CIPHER_AES_128_CBC;
+		iv.data = empty_iv;
+		buf = ciphertext;
+	}
+	
 	/* ECB is not available so we use CCM with empty IV */
-	ret = gnutls_cipher_init(&cipher, GNUTLS_CIPHER_AES_128_CBC, &key, &iv);
+	ret = gnutls_cipher_init(&cipher, cipher_alg, &key, &iv);
 	if (ret < 0) {
 		_gnutls_record_log("DTLS1.3: failed to decrypt sequence number %s: cipher failed\n", gnutls_strerror(ret));
 		return GNUTLS_E_INTERNAL_ERROR;
 	}
 
-	ret = gnutls_cipher_encrypt2(cipher, ciphertext, 16, (void*)dec_text, 16);
+	ret = gnutls_cipher_encrypt2(cipher, buf, 16, (void*)dec_text, 16);
 	if (ret < 0) {
 		gnutls_assert();
 		return GNUTLS_E_INTERNAL_ERROR;
@@ -113,7 +126,6 @@ int _dtls13_encrypt_seq_num(uint16_t *sn_bits, uint8_t sn_bits_size,
 int gnutls_dtls13_recv_ack(gnutls_session_t session)
 {
 	int ret;
-	uint16_t record_number;
 	uint8_t data[1024];
 	uint64_t seq_num;
 
