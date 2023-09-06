@@ -837,7 +837,7 @@ static int decrypt_packet_tls13(gnutls_session_t session,
 
 		/* Connection Id will be resolved here */
 
-		if (params->dtls13_hdr & 0x08) {
+		if (params->dtls13_hdr & DTLS13_HEAD_SN_LEN_FLAG) {
 			_gnutls_write_uint16(sequence, &aad[aad_size]);
 			aad_size += 2;
 		} else {
@@ -845,7 +845,7 @@ static int decrypt_packet_tls13(gnutls_session_t session,
 			aad_size++;
 		}
 
-		if(params->dtls13_hdr & 0x04) {
+		if(params->dtls13_hdr & DTLS13_HEAD_LENGTH_FLAG) {
 			_gnutls_write_uint16(length_to_decrypt, &aad[aad_size]);
 			aad_size += 2;
 		}

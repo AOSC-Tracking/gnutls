@@ -1143,7 +1143,8 @@ static void record_read_headers(gnutls_session_t session,
 		record->type = headers[0];
 
 		if (IS_DTLS(session)) {
-			if (record->type & 0x20) { // DTLS1.3 Ciphertext RFC9147 4.1
+			// DTLS1.3 Ciphertext RFC9147 4.1
+			if ((record->type & DTLS13_HEAD_TAG_MASK) == DTLS13_HEAD_TAG_FLAG) {
 				record->dtls13_header_tags = headers[0];
 				uint8_t *p = &headers[1];
 
@@ -1151,11 +1152,11 @@ static void record_read_headers(gnutls_session_t session,
 				record->version[1] = 0xfc;
 
 				record->epoch = //TODO: handle invalid epoch
-					_dtls13_resolve_epoch(session, record->type & 0x03);
+					_dtls13_resolve_epoch(session, record->type & DTLS13_HEAD_EPOCH_MASK);
 
-				//TODO: if (record->type & 0x10)	 // Conection ID present
+				//TODO: if (record->type & DTLS13_HEAD_CID_FLAG)	 // Conection ID present
 
-				if (record->type & 0x08) { // sequence size 16/8 bit
+				if (record->type & DTLS13_HEAD_SN_LEN_FLAG) { // sequence size 16/8 bit
 					record->sequence = _gnutls_read_uint16(p);
 					p += 2;
 				} else {
@@ -1163,12 +1164,12 @@ static void record_read_headers(gnutls_session_t session,
 					p++;
 				}
 
-				if (record->type & 0x04) { // length is present
+				if (record->type & DTLS13_HEAD_LENGTH_FLAG) { // length is present
 					record->length = _gnutls_read_uint16(p);
 					p += 2;
 				}
 
-				record->type = 0x17; // application data
+				record->type = GNUTLS_APPLICATION_DATA;
 				record->header_size = record->packet_size =
 					p - headers; //dynamic header size
 
@@ -1408,7 +1409,7 @@ begin:
 	if (IS_DTLS(session)) {
 		if (vers->tls13_sem && record.epoch > 1) {
 			ret = _dtls13_resolve_seq_num(session, &record.sequence,
-						      record.dtls13_header_tags & 0x08,
+						      record.dtls13_header_tags & DTLS13_HEAD_SN_LEN_FLAG,
 						      ciphertext.data,
 						      record.length);
 			if (ret < 0) {
