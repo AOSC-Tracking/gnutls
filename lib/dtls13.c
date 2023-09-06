@@ -116,7 +116,6 @@ int _dtls13_encrypt_seq_num(uint16_t *sn_bits, uint8_t sn_bits_size,
 		uint16_t mask = (dec_text[0] << 8) | dec_text[1];
 		*sn_bits ^= mask;
 	} else {
-		*dec_text = *dec_text >> 8;
 		*sn_bits ^= *dec_text;
 	}
 

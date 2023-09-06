@@ -105,14 +105,18 @@ int _gnutls_encrypt(gnutls_session_t session, const uint8_t *data,
 		if ((vers->id == GNUTLS_DTLS1_3 && params->cipher->id != GNUTLS_CIPHER_NULL)) {
 			/* DLTS1.3 encrypt sequence number, seq_num sizse 16 bit*/
 			uint16_t seq_num = (uint16_t)params->write.sequence_number;
+			int seq_num_len = header[0] & DTLS13_HEAD_SN_LEN_FLAG;
 
-			int rn = _dtls13_encrypt_seq_num(&seq_num, 1,
+			int rn = _dtls13_encrypt_seq_num(&seq_num,
+							  seq_num_len,
 							  _mbuffer_get_udata_ptr(bufel), ret,
 							  params, 0);
 			if (rn < 0)
 				return gnutls_assert_val(rn);
-
-			_gnutls_write_uint16(seq_num, header+1);
+			if (seq_num_len)
+				_gnutls_write_uint16(seq_num, header+1); //TODO:adjust the possition for CID
+			else
+				header[1] = seq_num;
 		} else {
 			_gnutls_write_uint16(ret, header+11);
 		}
@@ -406,6 +410,7 @@ static int encrypt_packet_tls13(gnutls_session_t session,
 	unsigned iv_size = 0;
 	ssize_t max, total;
 	uint8_t aad[5];
+	size_t aad_size;
 	giovec_t auth_iov[1];
 	giovec_t iov[2];
 
@@ -454,15 +459,19 @@ static int encrypt_packet_tls13(gnutls_session_t session,
 		aad[1] = 0x03;
 		aad[2] = 0x03;
 		_gnutls_write_uint16(total+tag_size, &aad[3]);
+		aad_size = 5;
 	} else {
 		/* DTLS1.3 uses header as as (AE)AD */
 		uint8_t *header = _mbuffer_get_uhead_ptr(bufel);
-		_gnutls_write_uint16(total+tag_size, &header[3]); // Set length
-		memcpy(aad, header, 5);
+		int length_pos = 2 + (header[0] & DTLS13_HEAD_SN_LEN_FLAG);
+		_gnutls_write_uint16(total+tag_size, &header[length_pos]); // Set length
+		header[0] |= DTLS13_HEAD_LENGTH_FLAG;
+		aad_size =_mbuffer_get_uhead_size(bufel);
+		memcpy(aad, header, aad_size);
 	}
 
 	auth_iov[0].iov_base = aad;
-	auth_iov[0].iov_len = sizeof(aad);
+	auth_iov[0].iov_len = aad_size;
 
 	iov[0].iov_base = plain->data;
 	iov[0].iov_len = plain->size;

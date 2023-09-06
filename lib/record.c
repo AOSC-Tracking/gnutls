@@ -525,12 +525,19 @@ ssize_t _gnutls_send_tlen_int(gnutls_session_t session, content_type_t type,
 			return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
 
 		headers = _mbuffer_get_uhead_ptr(bufel);
+		header_size = 1 + 1 + 2; // Tags + min_sn_size + implicit_length
 		if (vers->id == GNUTLS_DTLS1_3 &&
 		    record_params->cipher->id != GNUTLS_CIPHER_NULL) {
-			/* Currently constant will change for dynamic length and CID */
-			headers[0] = 0x2c | (record_params->epoch & 0x0003);
-			_gnutls_write_uint16(record_state->sequence_number, &headers[1]);
-			//size is determined in encrypt_packet_tls13()
+			/* size is determined later in encrypt_packet_tls13() */
+			headers[0] = DTLS13_HEAD_TAG_FLAG | (record_params->epoch & DTLS13_HEAD_EPOCH_MASK);
+			if (record_state->sequence_number & 0xFF00) {
+				_gnutls_write_uint16(record_state->sequence_number, &headers[1]);
+				headers[0] |= DTLS13_HEAD_SN_LEN_FLAG;
+				header_size++;
+			} else {
+				headers[1] = record_state->sequence_number;
+			}
+			/* the record number is encrypted after the AEAD is performed */
 		} else {
 			if (vers->tls13_sem &&
 			    record_params->cipher->id != GNUTLS_CIPHER_NULL)
@@ -547,6 +554,8 @@ ssize_t _gnutls_send_tlen_int(gnutls_session_t session, content_type_t type,
 			/* Adjust header length and add sequence for DTLS */
 			if (IS_DTLS(session))
 				_gnutls_write_uint64(record_state->sequence_number, &headers[3]);
+
+			header_size = RECORD_HEADER_SIZE(session);
 		}
 
 		_gnutls_record_log(
@@ -554,7 +563,6 @@ ssize_t _gnutls_send_tlen_int(gnutls_session_t session, content_type_t type,
 			session, _gnutls_packet2str(type), type, (int)data_size,
 			(int)min_pad);
 
-		header_size = RECORD_HEADER_SIZE(session);
 		_mbuffer_set_udata_size(bufel, cipher_size);
 		_mbuffer_set_uhead_size(bufel, header_size);
 
