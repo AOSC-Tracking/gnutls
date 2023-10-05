@@ -53,8 +53,12 @@
 #include "ext/cookie.h"
 #include "ext/early_data.h"
 #include "ext/record_size_limit.h"
+
+#ifdef ENABLE_ECH
 #include <ext/ech.h>
 #include <ext/ech_outer_exts.h>
+#endif
+
 #include "extv.h"
 #include "num.h"
 #include "ext/client_cert_type.h"
@@ -192,7 +196,8 @@ const char *gnutls_ext_get_name(unsigned int ext)
 
 /* Returns %GNUTLS_EXTENSION_INVALID on error
  */
-static unsigned tls_id_to_gid(gnutls_session_t session, unsigned tls_id)
+/* TODO: static */
+unsigned _gnutls_ext_tls_id_gid(gnutls_session_t session, unsigned tls_id)
 {
 	unsigned i;
 
@@ -523,7 +528,7 @@ int _gnutls_gen_hello_extensions(gnutls_session_t session,
 				   with ech_outer_exts */
 
 				/* TODO: rename outer_exts to compressed_exts */
-				size_t gid = tls_id_to_gid(
+				size_t gid = _gnutls_ext_tls_id_gid(
 					session,
 					session->internals.ech.outer_exts[0]);
 				if (ii == gid) {
@@ -1132,7 +1137,7 @@ int gnutls_session_ext_register(gnutls_session_t session, const char *name,
 void gnutls_ext_set_data(gnutls_session_t session, unsigned tls_id,
 			 gnutls_ext_priv_data_t data)
 {
-	unsigned id = tls_id_to_gid(session, tls_id);
+	unsigned id = _gnutls_ext_tls_id_gid(session, tls_id);
 	if (id == GNUTLS_EXTENSION_INVALID)
 		return;
 
@@ -1154,7 +1159,7 @@ void gnutls_ext_set_data(gnutls_session_t session, unsigned tls_id,
 int gnutls_ext_get_data(gnutls_session_t session, unsigned tls_id,
 			gnutls_ext_priv_data_t *data)
 {
-	unsigned id = tls_id_to_gid(session, tls_id);
+	unsigned id = _gnutls_ext_tls_id_gid(session, tls_id);
 	if (id == GNUTLS_EXTENSION_INVALID)
 		return gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
 

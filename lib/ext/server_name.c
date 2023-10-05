@@ -28,7 +28,10 @@
 #include "str.h"
 #include "ext/server_name.h"
 #include "hello_ext_lib.h"
+
+#ifdef ENABLE_ECH
 #include <ext/ech.h>
+#endif
 
 static int _gnutls_server_name_recv_params(gnutls_session_t session,
 					   const uint8_t *data,
@@ -148,6 +151,9 @@ static int _gnutls_server_name_send_params(gnutls_session_t session,
 
 #ifdef ENABLE_ECH
 	// TODO: Too much fragile, highly depending on checks
+	/* If client is greased (don't have valid configs) using real SNI */
+
+	/* TODO: Determine a client-facing server name for SNI in case of GREASE*/
 	if (!IS_SERVER(session) && session->internals.ech_enabled) {
 		if ((session->internals.ech.gen_ext == ECH_GEN_OUTER ||
 		     session->internals.ech.gen_ext == ECH_GEN_AAD) &&

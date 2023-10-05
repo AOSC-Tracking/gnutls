@@ -1450,9 +1450,10 @@ GNUTLS_3_9_1
 	gnutls_ech_config_list_deinit;
 	gnutls_ech_enable;
 	gnutls_ech_disable;
-local;
+	gnutls_ech_load_key_configs;
+ local:
 	*;
-} GNUTLS_3_8_4
+} GNUTLS_3_8_4;
 
 GNUTLS_FIPS140_3_4 {
   global:

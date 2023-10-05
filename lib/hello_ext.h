@@ -43,6 +43,8 @@ void _gnutls_hello_ext_deinit(void);
 
 void _gnutls_hello_ext_priv_deinit(gnutls_session_t session);
 
+unsigned _gnutls_ext_tls_id_gid(gnutls_session_t session, unsigned tls_id);
+
 /* functions to be used by extensions internally
  */
 void _gnutls_hello_ext_unset_priv(gnutls_session_t session, extensions_t ext);

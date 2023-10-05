@@ -19,11 +19,10 @@
  *
  */
 
-#include "ext/ech.h"
+#include <ext/ech.h>
 #include <gnutls_int.h>
 #include <gnutls/gnutls.h>
 #include <ext/ech_utils.h>
-
 /**
  * gnutls_ech_config_list_init:
  * @configs: pointer to gnutls_ech_config_list_t
@@ -187,4 +186,27 @@ void gnutls_ech_enable(gnutls_session_t session, unsigned int type)
 void gnutls_ech_disable(gnutls_session_t session)
 {
 	session->internals.ech_enabled = false;
+}
+
+/**
+ * gnutls_ech_load_key_configs:
+ * @session: gnutls_session_t type
+ * @raw_data: serialized key configs data
+ *
+ * This function deserialize key and associated configs, and puts it in session
+**/
+int gnutls_ech_load_key_configs(gnutls_session_t session,
+				const gnutls_datum_t *raw_data)
+{
+	int ret = 0;
+	ech_key_config_t **key_config_list;
+
+	key_config_list = session->internals.ech.key_config_list;
+	ret = _gnutls_ech_unmarshal_key_configs(raw_data, key_config_list);
+	if (ret <= 0) {
+		/* TODO: no valid key_configs, disable ech*/
+		_gnutls_debug_log("Server disabling ECH\n");
+		session->internals.ech_enabled = false;
+	}
+	return ret;
 }

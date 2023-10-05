@@ -3015,7 +3015,8 @@ typedef enum {
 	GNUTLS_EXT_TLS = 2,
 	GNUTLS_EXT_MANDATORY = 3,
 	GNUTLS_EXT_NONE = 4,
-	GNUTLS_EXT_VERSION_NEG = 5
+	GNUTLS_EXT_VERSION_NEG = 5,
+	GNUTLS_EXT_ECH = 6
 } gnutls_ext_parse_type_t;
 
 /**
@@ -3322,6 +3323,8 @@ void gnutls_ech_config_list_deinit(gnutls_ech_config_list_t configs);
 void gnutls_ech_enable(gnutls_session_t session, unsigned int type);
 void gnutls_ech_disable(gnutls_session_t session);
 
+int gnutls_ech_load_key_configs(gnutls_session_t session,
+				const gnutls_datum_t *raw_data);
 /* Gnutls error codes. The mapping to a TLS alert is also shown in
    * comments.
    */

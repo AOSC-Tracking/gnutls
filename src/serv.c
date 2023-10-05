@@ -552,6 +552,35 @@ gnutls_session_t initialize_session(int dtls)
 	}
 #endif
 
+#ifdef ENABLE_ECH
+	if (HAVE_OPT(ECH_KEY_CONFIGS_FILE)) {
+		gnutls_ech_enable(session, 0);
+
+		gnutls_datum_t b64_data;
+		gnutls_datum_t data;
+		/* TODO: use secure way to read file */
+		ret = gnutls_load_file(OPT_ARG(ECH_KEY_CONFIGS_FILE),
+				       &b64_data);
+		if (ret != GNUTLS_E_SUCCESS) {
+			fprintf(stderr, "\033[1;31mECH: %s, %s\033[0m\n",
+				OPT_ARG(ECH_KEY_CONFIGS_FILE),
+				gnutls_strerror(ret));
+		} else {
+			ret = gnutls_pem_base64_decode2(NULL, &b64_data, &data);
+			if (ret != GNUTLS_E_SUCCESS) {
+				fprintf(stderr,
+					"\033[1;31mECH: %s, %s\033[0m\n",
+					OPT_ARG(ECH_KEY_CONFIGS_FILE),
+					gnutls_strerror(ret));
+
+			} else {
+				ret = gnutls_ech_load_key_configs(session,
+								  &data);
+			}
+		}
+	}
+#endif
+
 	return session;
 }
 

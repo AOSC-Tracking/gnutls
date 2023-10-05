@@ -1661,9 +1661,11 @@ typedef struct {
 
 	bool ech_enabled;
 #ifdef ENABLE_ECH
+#define ECH_MAX_CONFIGS 64
 	struct {
 		bool greased;
 		bool accepted;
+		bool backend;
 
 		uint8_t *enc;
 		size_t enc_len;
@@ -1671,7 +1673,6 @@ typedef struct {
 		struct ech_hpke_suite_st *hpke_suite;
 
 		/* Generating Outer or Inner clientHello Extensions for ECH */
-		// TODO: might be able to optimize
 		enum {
 			ECH_GEN_OUTER = 0,
 			ECH_GEN_INNER,
@@ -1685,15 +1686,30 @@ typedef struct {
 		/* Keeps the ordered extensions to compress */
 		uint16_t outer_exts[MAX_EXT_TYPES];
 		uint8_t outer_exts_len;
+
+		/* server */
+		struct ech_key_config_st *key_config_list[ECH_MAX_CONFIGS];
+
+		/* TODO: find a way to not store these in session */
+		gnutls_datum_t encoded_client_hello_inner;
+		gnutls_buffer_st client_hello_inner;
 	} ech;
 
 	/* This stores serialized extension data*/
 	gnutls_buffer_st sext_data[MAX_EXT_TYPES];
+	/* This offset indicate start position of exts [data] in CH excluding 
+	 * 4 bytes header. (TODO: Could be include header and ref full CH)
+	 * ([tls_id][size][data])
+	 */
+	size_t exts_offset_list[MAX_EXT_TYPES];
 #endif
 
 	/* If you add anything here, check _gnutls_handshake_internal_state_clear().
 	 */
 } internals_st;
+
+/* To check if ech is enabled */
+#define IS_ECH (session->internals.ech_enabled)
 
 /* Maximum number of epochs we keep around. */
 #define MAX_EPOCH_INDEX 4

@@ -19,7 +19,6 @@
  *
  */
 
-#include "gnutls_int.h"
 #include "mbuffers.h"
 #include "x509_b64.h"
 #include <nettle/yarrow.h>
@@ -38,35 +37,203 @@ const hello_ext_entry_st ext_mod_ech = {
 	.tls_id = 0xfe0d,
 	.gid = GNUTLS_EXTENSION_ECH,
 	.client_parse_point = GNUTLS_EXT_TLS,
-	.server_parse_point = GNUTLS_EXT_TLS,
+	.server_parse_point = GNUTLS_EXT_ECH | GNUTLS_EXT_TLS,
 	.validity = GNUTLS_EXT_FLAG_TLS | GNUTLS_EXT_FLAG_CLIENT_HELLO |
-		    GNUTLS_EXT_FLAG_TLS13_SERVER_HELLO | GNUTLS_EXT_FLAG_EE |
-		    GNUTLS_EXT_FLAG_HRR,
+		    GNUTLS_EXT_FLAG_EE | GNUTLS_EXT_FLAG_HRR,
 	.recv_func = _gnutls_ech_recv_params,
 	.send_func = _gnutls_ech_send_params,
 	.deinit_func = _gnutls_ech_deinit_data,
 	.cannot_be_overriden = 1
 };
 
-static int _gnutls_ech_recv_params(gnutls_session_t session,
-				   const uint8_t *data, size_t data_size)
+static int srv_read_ech(const uint8_t *data, size_t data_size, ech_ext_st *priv)
 {
-	if (!session->internals.ech_enabled) {
+	int ret = 0;
+	size_t len = data_size;
+	const uint8_t *p = data;
+
+	DECR_LEN(len, 1);
+	priv->type = p[0];
+	p += 1;
+
+	if (priv->type == INNER) {
+		DECR_LEN_FINAL(len, 0);
 		return 0;
 	}
 
-	gnutls_datum_t result;
-	_gnutls_fbase64_encode(NULL, data, data_size, &result);
-	_gnutls_debug_log("\033[1;31mech_retry_configs(b64): %s\033[0m\n",
-			  result.data);
+	DECR_LEN(len, 4);
+	priv->hpke_suite.kdf_id = _gnutls_read_uint16(p);
+	priv->hpke_suite.aead_id = _gnutls_read_uint16(p + 2);
+	p += 4;
 
-	/* if (IS_SERVER(session)) { */
-	/* } else { */
-	/* 	// TODO: HRR */
+	DECR_LEN(len, 1);
+	priv->config_id = p[0];
+	p += 1;
 
-	/* 	/1* TODO: negotiated verison check.. get_version() *1/ */
-	/* } */
+	DECR_LEN(len, 2);
+	priv->enc_len = _gnutls_read_uint16(p);
+	p += 2;
+
+	DECR_LEN(len, priv->enc_len);
+	ALLOCCPY(priv->enc, p, priv->enc_len, uint8_t);
+	p += priv->enc_len;
+
+	DECR_LENGTH_COM(len, 2, goto exit);
+	priv->payload_len = _gnutls_read_uint16(p);
+	p += 2;
+
+	DECR_LENGTH_COM(len, priv->payload_len, goto exit);
+	ALLOCCPY(priv->payload, p, priv->payload_len, uint8_t);
+	p += priv->payload_len;
+
+	if (len > 0)
+		goto exit;
+
 	return 0;
+
+exit:
+	ret = GNUTLS_E_UNEXPECTED_PACKET_LENGTH;
+
+cleanup:
+	gnutls_free(priv->enc);
+	gnutls_free(priv->payload);
+	return ret;
+}
+
+static int get_encoded_inner(gnutls_session_t session, ech_ext_st *priv,
+			     gnutls_datum_t *encoded_inner)
+{
+	assert(priv);
+
+	int ret;
+	uint16_t matched_configs[ECH_MAX_CONFIGS];
+	size_t matched_configs_len = 0;
+
+	matched_configs_len = _gnutls_ech_match_config_id(
+		session, priv->config_id, matched_configs);
+
+	/* TODO: mess with candidate configs */
+	if (!matched_configs_len) {
+		_gnutls_debug_log("ECH: mismatched config_id(%d)\n",
+				  priv->config_id);
+		return gnutls_assert_val(-1);
+	} else {
+		int index;
+		ech_key_config_t *key_config;
+
+		index = _gnutls_ech_match_suite(session, matched_configs,
+						matched_configs_len,
+						priv->hpke_suite);
+		key_config = session->internals.ech.key_config_list[index];
+
+		if (key_config) {
+			uint8_t *pt;
+			size_t pt_len;
+			gnutls_datum_t outer_aad;
+
+			/*TODO: Allow trial decryption */
+			ret = _gnutls_ext_get_full_client_hello(session,
+								&outer_aad);
+			if (!ret)
+				return gnutls_assert_val(-1);
+
+			/* skip first 4bytes of full_client_hello, unwanted for aad */
+			outer_aad.data = &outer_aad.data[4];
+			outer_aad.size -= 4;
+
+			ret = _gnutls_ech_decrypt_payload(
+				session, &outer_aad, priv->enc, priv->enc_len,
+				priv->hpke_suite, key_config, priv->payload,
+				priv->payload_len, &pt, &pt_len);
+
+			if (ret < 0) {
+				gnutls_free(pt);
+				return gnutls_assert_val(-1);
+			}
+			encoded_inner->data = pt;
+			encoded_inner->size = pt_len;
+		}
+	}
+	return 0;
+}
+
+static int _gnutls_ech_recv_params(gnutls_session_t session,
+				   const uint8_t *data, size_t data_size)
+{
+	int ret = 0;
+
+	if (!session->internals.ech_enabled)
+		return 0;
+
+	if (IS_SERVER(session)) {
+		ech_ext_st priv;
+		priv.enc = NULL, priv.payload = NULL;
+
+		ret = srv_read_ech(data, data_size, &priv);
+		if (ret < 0) {
+			return gnutls_assert_val(ret);
+		}
+
+		if (priv.type == INNER && session->internals.ech.backend) {
+			/* TODO: Confirm error type, action */
+			unsigned ver = get_num_version(session);
+			if (ver < GNUTLS_TLS1_3 || ver > GNUTLS_DTLS0_9)
+				return gnutls_assert_val(
+					GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
+			return 0;
+		} else if (priv.type == OUTER &&
+			   !session->internals.ech.backend) {
+			/* check if server got keys */
+			if (!session->internals.ech.key_config_list[0]) {
+				session->internals.ech_enabled = false;
+				return gnutls_assert_val(0);
+			}
+
+			/* Forwarded for backend server */
+			session->internals.ech.backend = true;
+
+			gnutls_datum_t *encoded_inner =
+				&session->internals.ech
+					 .encoded_client_hello_inner;
+
+			ret = get_encoded_inner(session, &priv, encoded_inner);
+			if (ret < 0) {
+				/* TODO: add trial decryption */
+				/* failed in decryption */
+				_gnutls_debug_log("ECH: Decryption Failed\n");
+				ret = gnutls_assert_val(0);
+				session->internals.ech.greased = true;
+			}
+		} else {
+			/* abort with 'illegal parameter' alert */
+			ret = gnutls_assert_val(
+				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
+		}
+
+		gnutls_free(priv.enc);
+		gnutls_free(priv.payload);
+	} else {
+		/* If server sent ech extension with retry configs in response to the
+		   inner variant, abort with "unsupported_extension" alert
+		   [draft-ietf-tls-esni-17#section-5-9] */
+		if (session->internals.ech.accepted && data_size) {
+			return gnutls_assert_val(
+				GNUTLS_A_UNSUPPORTED_EXTENSION);
+		}
+
+		/* HRR */
+		/* 8 bytes hrr_confirmation */
+
+		/* Retry Configs */
+		gnutls_datum_t result;
+		_gnutls_fbase64_encode(NULL, data, data_size, &result);
+		_gnutls_debug_log(
+			"\033[1;31mech_retry_configs(b64): %s\033[0m\n",
+			result.data);
+
+		/*TODO: Update configs with retry-configs */
+	}
+	return ret;
 }
 
 /* This function copies the appropriate compression methods, to a locally allocated buffer
@@ -208,8 +375,10 @@ static int gen_client_hello_variant(gnutls_session_t session,
 	else if (gen_for == ECH_GEN_AAD)
 		session->internals.ech.gen_ext = ECH_GEN_AAD;
 
+	size_t exts_offset = _gnutls_ext_get_extensions_offset(session);
 	ret = _gnutls_gen_hello_extensions(session, buf,
 					   GNUTLS_EXT_FLAG_CLIENT_HELLO, type);
+	_gnutls_ext_set_extensions_offset(session, exts_offset);
 	if (ret < 0) {
 		gnutls_assert();
 		goto cleanup;
@@ -224,9 +393,9 @@ static int gen_client_hello_variant(gnutls_session_t session,
 		uint8_t zeroes[32];
 		memset(zeroes, 0, 32);
 
-		uint8_t srv_name_len = strlen(
-			(char *)session->internals.ech.config->public_name);
-		uint8_t max_name_len =
+		size_t srv_name_len =
+			strlen(session->internals.ech.config->public_name);
+		size_t max_name_len =
 			session->internals.ech.config->max_name_len;
 		if (srv_name_len > 0) {
 			int n = max_name_len - srv_name_len;
@@ -277,9 +446,6 @@ static int gen_client_inner_handshake_hash_buffer(gnutls_session_t session)
 		inner.length);
 
 	bufel = _gnutls_buffer_to_mbuffer(&inner);
-	if (bufel == NULL) {
-		return gnutls_assert_val(ret);
-	}
 
 	data = _mbuffer_get_uhead_ptr(bufel);
 	i_datasize = _mbuffer_get_udata_size(bufel);
@@ -287,7 +453,6 @@ static int gen_client_inner_handshake_hash_buffer(gnutls_session_t session)
 
 	data[pos++] = (uint8_t)REAL_HSK_TYPE(GNUTLS_HANDSHAKE_CLIENT_HELLO);
 	_gnutls_write_uint24(_mbuffer_get_udata_size(bufel), &data[pos]);
-	pos += 3;
 
 	ret = _gnutls_buffer_append_data(
 		&session->internals.handshake_hash_buffer_inner, data,
@@ -301,7 +466,6 @@ static int gen_client_inner_handshake_hash_buffer(gnutls_session_t session)
 		session->internals.handshake_hash_buffer_inner.length;
 
 	// TODO: Consider sending a PSK
-
 	return ret;
 }
 
@@ -627,6 +791,51 @@ static int _gnutls_ech_send_params(gnutls_session_t session,
 		if (ret < 0) {
 			gnutls_assert();
 			goto cleanup;
+		}
+	} else {
+		if (session->internals.ech.greased) {
+			/* send back retry configs in response to ClientHelloOuter */
+			/* TODO: how to get this retry config */
+			/*NOTE: Currently it sends only one retry config */
+
+			/* chosing one from server configs */
+			ech_config_t *retry_config;
+			gnutls_buffer_st res;
+
+			_gnutls_buffer_init(&res);
+			// TODO:
+			retry_config =
+				session->internals.ech.key_config_list[0]
+					->config;
+			if (retry_config) {
+				ret = _gnutls_ech_marshal_config(retry_config,
+								 &res);
+				if (ret < 0) {
+					_gnutls_buffer_clear(&res);
+					return gnutls_assert_val(ret);
+				}
+
+				ret = _gnutls_buffer_append_data_prefix(
+					extdata, 16, res.data, res.length);
+				if (ret < 0) {
+					_gnutls_buffer_clear(&res);
+					return gnutls_assert_val(ret);
+				}
+				_gnutls_buffer_clear(&res);
+				return 0;
+			}
+		} else {
+			/* TODO: if it;s backend server */
+
+			/* Sends HRR in reponse to the ClientHelloInner, later it gets update
+		   with hrr_accept_confirmation */
+			if (session->internals.handshake_state == STATE91) {
+				uint8_t data[8];
+				memset(data, 0, 8);
+				ret = _gnutls_buffer_append_data(extdata, data,
+								 8);
+			}
+			return 0;
 		}
 	}
 	return 0;

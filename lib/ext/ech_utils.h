@@ -37,9 +37,15 @@
 		}                                                        \
 	} while (0)
 
+const struct hpke_dhkem *_gnutls_ech_get_dhkem(const uint16_t dhkem);
+const struct hpke_hkdf *_gnutls_ech_get_hkdf(const uint16_t hkdf);
+const struct hpke_aead *_gnutls_ech_get_aead(const uint16_t aead);
+
+void _gnutls_ech_deinit_config(ech_config_t *config);
 int _gnutls_ech_unmarshal_config(const uint8_t *raw_config, size_t total_len,
 				 ech_config_t **config_ptr);
-
+int _gnutls_ech_marshal_config(const ech_config_t *config,
+			       gnutls_buffer_t result);
 int _gnutls_ech_unmarshal_config_list(ech_config_list_t *configs_l,
 				      const gnutls_datum_t *raw_data);
 
@@ -50,13 +56,19 @@ int _gnutls_ech_select_config(ech_config_list_t *configs_l,
 int _gnutls_ech_select_hpke_suite(ech_config_t *config,
 				  ech_hpke_suite_t **hpke_suite);
 
-const struct hpke_dhkem *_gnutls_ech_get_dhkem(const uint16_t dhkem);
-const struct hpke_hkdf *_gnutls_ech_get_hkdf(const uint16_t hkdf);
-const struct hpke_aead *_gnutls_ech_get_aead(const uint16_t aead);
+/* facilitate server side */
+int _gnutls_ech_unmarshal_key_configs(const gnutls_datum_t *raw_data,
+				      ech_key_config_t **key_config_list);
 
-/* TODO: could move this function in ech.h or may be a new file like ech_internals.h*/
+int _gnutls_ech_match_config_id(gnutls_session_t session, uint16_t config_id,
+				uint16_t *matched_configs);
+int _gnutls_ech_match_suite(gnutls_session_t session, uint16_t *matched_configs,
+			    size_t matched_configs_len, ech_hpke_suite_t suite);
 
-int _gnutls_ech_check_acceptance(gnutls_session_t session,
-				 size_t hsk_header_size);
+int _gnutls_ech_decrypt_payload(gnutls_session_t session, gnutls_datum_t *outer,
+				uint8_t *enc, size_t enc_len,
+				ech_hpke_suite_t suite,
+				ech_key_config_t *key_config, uint8_t *ct,
+				size_t ct_len, uint8_t **pt, size_t *pt_len);
 
 #endif /* GNUTLS_LIB_EXT_ECH_UTILS_H */

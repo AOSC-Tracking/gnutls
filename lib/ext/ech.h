@@ -23,10 +23,10 @@
 #define GNUTLS_LIB_EXT_ECH_H
 
 #include <hello_ext.h>
+#include <nettle/hpke/hpke.h>
+
 extern const hello_ext_entry_st ext_mod_ech;
 
-#include <nettle/hpke/hpke.h>
-#define ECH_MAX_CONFIGS 64
 typedef struct ech_hpke_suite_st {
 	uint16_t kdf_id;
 	uint16_t aead_id;
@@ -59,6 +59,14 @@ typedef struct ech_config_list_st {
 	size_t len; /* number of different ech config */
 } ech_config_list_t;
 
+/* front facing server key */
+typedef struct ech_key_config_st {
+	size_t sk_len;
+	uint8_t *sk;
+
+	ech_config_t *config;
+} ech_key_config_t;
+
 typedef enum {
 	OUTER = 0,
 	INNER
@@ -74,5 +82,13 @@ typedef struct {
 	size_t payload_len;
 	uint8_t *payload;
 } ech_ext_st;
+
+inline static size_t _gnutls_ech_get_ext_data_offset(gnutls_session_t session,
+						     extensions_t gid)
+{
+	if (gid > MAX_EXT_TYPES)
+		return 0;
+	return session->internals.exts_offset_list[gid];
+}
 
 #endif /* GNUTLS_LIB_EXT_ECH_H */

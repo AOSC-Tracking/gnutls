@@ -57,7 +57,7 @@
 #include "kx.h"
 
 #ifdef ENABLE_ECH
-#include <ext/ech.h>
+#include <ext/ech_utils.h>
 #endif
 
 /* to be used by supplemental data support to disable TLS1.3
@@ -728,23 +728,20 @@ int gnutls_init(gnutls_session_t *session, unsigned int flags)
 #endif
 	}
 
+	(*session)->internals.ech_enabled = false;
 #ifdef ENABLE_ECH
 	if (!IS_SERVER((*session))) {
 		/* TODO:Allow test cases to pass */
-		(*session)->internals.ech_enabled = false;
-
 		(*session)->internals.ech.greased = false;
 		(*session)->internals.ech.accepted = false;
-
 		for (unsigned int i = 0; i < MAX_EXT_TYPES; i++) {
 			_gnutls_buffer_init(
 				&(*session)->internals.sext_data[i]);
 		}
 	} else {
-		(*session)->internals.ech_enabled = false;
+		(*session)->internals.ech.greased = false;
+		(*session)->internals.ech.backend = false;
 	}
-#else
-	(*session)->internals.ech_enabled = false;
 #endif
 
 	/* session tickets in server side are enabled by setting a key */
@@ -852,17 +849,26 @@ void gnutls_deinit(gnutls_session_t session)
 #ifdef ENABLE_ECH
 	gnutls_free(session->internals.ech.enc);
 	gnutls_free(session->internals.ech.hpke_suite);
-	if (session->internals.ech.config) {
-		gnutls_free(session->internals.ech.config->raw);
-		gnutls_free(session->internals.ech.config->pk);
-		gnutls_free(session->internals.ech.config->public_name);
-		gnutls_free(session->internals.ech.config->hpke_suites);
-		gnutls_free(session->internals.ech.config);
+	if (!IS_SERVER(session) && session->internals.ech.config) {
+		_gnutls_ech_deinit_config(session->internals.ech.config);
 	}
 
 	for (i = 0; i < MAX_EXT_TYPES; i++) {
 		_gnutls_buffer_clear(&session->internals.sext_data[i]);
 	}
+
+	/* deinit server ech key and corresponding ech configs */
+	for (i = 0; i < ECH_MAX_CONFIGS; i++) {
+		ech_key_config_t *ptr =
+			session->internals.ech.key_config_list[i];
+		if (!ptr)
+			break;
+		gnutls_free(ptr->sk);
+		_gnutls_ech_deinit_config(ptr->config);
+	}
+	/* TODO: */
+	_gnutls_free_datum(&session->internals.ech.encoded_client_hello_inner);
+	_gnutls_buffer_clear(&session->internals.ech.client_hello_inner);
 #endif
 
 	gnutls_mutex_deinit(&session->internals.post_negotiation_lock);
