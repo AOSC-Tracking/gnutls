@@ -38,7 +38,6 @@
 #include "pk.h"
 #include "attributes.h"
 #include "prov-seed.h"
-#include <libtasn1.h>
 
 static int _decode_pkcs8_ecc_key(asn1_node pkcs8_asn,
 				 gnutls_x509_privkey_t pkey);
