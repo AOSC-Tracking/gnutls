@@ -38,6 +38,7 @@
 #include "pk.h"
 #include "attributes.h"
 #include "prov-seed.h"
+#include <libtasn1.h>
 
 static int _decode_pkcs8_ecc_key(asn1_node pkcs8_asn,
 				 gnutls_x509_privkey_t pkey);
@@ -230,6 +231,15 @@ static int encode_to_private_key_info(gnutls_x509_privkey_t pkey,
 				  algo_privkey.size);
 	_gnutls_free_key_datum(&algo_privkey);
 
+	if (result != ASN1_SUCCESS) {
+		gnutls_assert();
+		result = _gnutls_asn2err(result);
+		goto error;
+	}
+
+	/* Append an empty publicKey field.
+	*/
+	result = asn1_write_value(*pkey_info, "publicKey", NULL, 0);
 	if (result != ASN1_SUCCESS) {
 		gnutls_assert();
 		result = _gnutls_asn2err(result);
