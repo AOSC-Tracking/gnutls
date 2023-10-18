@@ -342,7 +342,7 @@ pkcs-9-localKeyId ::= OCTET STRING
 -- Private-key information syntax
 
 pkcs-8-OneAsymmetricKey ::= SEQUENCE {
-  version                   INTEGER,
+  version                   INTEGER { v1(0), v2(1) },
   privateKeyAlgorithm       AlgorithmIdentifier,
   privateKey                OCTET STRING,
   attributes            [0] Attributes OPTIONAL,
