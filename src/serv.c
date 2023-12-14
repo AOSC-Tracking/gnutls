@@ -554,8 +554,7 @@ gnutls_session_t initialize_session(int dtls)
 
 #ifdef ENABLE_ECH
 	if (HAVE_OPT(ECH_KEY_CONFIGS_FILE)) {
-		gnutls_ech_enable(session, 0);
-
+		/* By default ECH is disabled */
 		gnutls_datum_t b64_data;
 		gnutls_datum_t data;
 		/* TODO: use secure way to read file */
@@ -572,8 +571,8 @@ gnutls_session_t initialize_session(int dtls)
 					"\033[1;31mECH: %s, %s\033[0m\n",
 					OPT_ARG(ECH_KEY_CONFIGS_FILE),
 					gnutls_strerror(ret));
-
 			} else {
+				gnutls_ech_enable(session, 0);
 				ret = gnutls_ech_load_key_configs(session,
 								  &data);
 			}

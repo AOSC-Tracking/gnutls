@@ -100,8 +100,8 @@ cleanup:
 	return ret;
 }
 
-static int get_encoded_inner(gnutls_session_t session, ech_ext_st *priv,
-			     gnutls_datum_t *encoded_inner)
+static int server_decode_payload(gnutls_session_t session, ech_ext_st *priv,
+				 gnutls_datum_t *encoded_inner)
 {
 	assert(priv);
 
@@ -196,7 +196,8 @@ static int _gnutls_ech_recv_params(gnutls_session_t session,
 				&session->internals.ech
 					 .encoded_client_hello_inner;
 
-			ret = get_encoded_inner(session, &priv, encoded_inner);
+			ret = server_decode_payload(session, &priv,
+						    encoded_inner);
 			if (ret < 0) {
 				/* TODO: add trial decryption */
 				/* failed in decryption */
@@ -277,27 +278,231 @@ static int gen_client_inner_random(gnutls_session_t session)
 	return 0;
 }
 
-/* This function can generate clientHelloInner, encodedClientHelloInner, clientHelloOuterAAD */
-static int gen_client_hello_variant(gnutls_session_t session,
-				    gnutls_buffer_st *buf, unsigned int gen_for)
+/* this creates a new copy of EncodedClientHelloInner from clientHelloInner */
+static int get_encoded_inner(gnutls_session_t session, gnutls_buffer_st *inner,
+			     gnutls_buffer_st *buf)
 {
-	int ret = 0, type = 0;
-	const version_entry_st *hver, *min_ver;
-	uint8_t tver[2];
-	uint8_t *session_id;
-	uint8_t session_id_len;
-	unsigned add_sr_scsv = 0;
-	uint8_t ech_gen_prev;
+	int ret;
+	uint8_t *ptr, zeroes[32];
+	size_t len, pad_len = 0, next, pos, size, offset;
 
-	if (gen_for == ECH_GEN_INNER) {
-		ret = _gnutls_buffer_init_handshake_mbuffer(buf);
-		if (ret < 0)
-			return gnutls_assert_val(ret);
+	uint8_t session_id_len, comp_size;
+	uint16_t cdata_len;
+	const uint8_t sni_pad_len = 9;
+
+	const size_t srv_name_len =
+		strlen(session->internals.ech.config->public_name);
+	const size_t max_name_len = session->internals.ech.config->max_name_len;
+	memset(zeroes, 0, 32);
+
+	len = inner->length;
+	ptr = inner->data;
+
+	DECR_LEN(len, sizeof(mbuffer_st) + HANDSHAKE_HEADER_SIZE(session));
+	ptr += sizeof(mbuffer_st) + HANDSHAKE_HEADER_SIZE(session);
+
+	/* copy version(2) + random(GNUTLS_RANDOM_SIZE) */
+	DECR_LEN(len, 2 + GNUTLS_RANDOM_SIZE);
+	ret = _gnutls_buffer_append_data(buf, ptr, 2 + GNUTLS_RANDOM_SIZE);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+	ptr += 2 + GNUTLS_RANDOM_SIZE;
+
+	/* don't copy session_id */
+	DECR_LEN(len, 1);
+	session_id_len = ptr[0];
+	ptr += 1;
+
+	DECR_LEN(len, session_id_len);
+	ret = _gnutls_buffer_append_prefix(buf, 8, 0);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+	ptr += session_id_len;
+
+	/* copy ciphersuites */
+	DECR_LEN(len, 2);
+	cdata_len = _gnutls_read_uint16(ptr);
+	ptr += 2;
+
+	DECR_LEN(len, cdata_len);
+	ret = _gnutls_buffer_append_data_prefix(buf, 16, ptr, cdata_len);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+	ptr += cdata_len;
+
+	/* copy compression methods */
+	DECR_LEN(len, 1);
+	comp_size = ptr[0];
+	ptr += 1;
+
+	DECR_LEN(len, comp_size);
+	ret = _gnutls_buffer_append_data_prefix(buf, 8, ptr, comp_size);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+	ptr += comp_size;
+
+	offset = buf->length;
+
+	ret = _gnutls_buffer_append_prefix(buf, 16, 0);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	/* iterate to ech extension and replace the content */
+	DECR_LENGTH_RET(len, 2, GNUTLS_E_UNEXPECTED_EXTENSIONS_LENGTH);
+	next = _gnutls_read_uint16(ptr);
+	pos = 2;
+
+	DECR_LENGTH_RET(len, next, GNUTLS_E_UNEXPECTED_EXTENSIONS_LENGTH);
+
+	do {
+		uint16_t tls_id, gid;
+		uint8_t *sdata;
+		DECR_LENGTH_RET(next, 2, GNUTLS_E_UNEXPECTED_EXTENSIONS_LENGTH);
+		tls_id = _gnutls_read_uint16(&ptr[pos]);
+		pos += 2;
+
+		DECR_LENGTH_RET(next, 2, GNUTLS_E_UNEXPECTED_EXTENSIONS_LENGTH);
+		size = _gnutls_read_uint16(&ptr[pos]);
+		pos += 2;
+
+		DECR_LENGTH_RET(next, size,
+				GNUTLS_E_UNEXPECTED_EXTENSIONS_LENGTH);
+		sdata = &ptr[pos];
+		pos += size;
+
+		gid = _gnutls_ext_tls_id_gid(session, tls_id);
+
+		if (gid != GNUTLS_EXTENSION_KEY_SHARE) {
+			/* copy extension */
+			ret = _gnutls_buffer_append_data(buf, sdata - 4,
+							 size + 4);
+			if (ret < 0)
+				return gnutls_assert_val(ret);
+
+		} else {
+			/* TODO: If more than one extension to compress then first
+			  extension in list of compressed_exts will be replace by
+			  ech_outer_exts and other will be skipped from copying
+			*/
+
+			/* append extension data for GNUTLS_EXTENSION_ECH_OUTER_EXTS */
+			size_t length = session->internals.ech.outer_exts_len;
+
+			/* TODO: Add gid to tls_id */
+			ret = _gnutls_buffer_append_prefix(buf, 16, 0xfd00);
+			if (ret < 0)
+				return gnutls_assert_val(ret);
+			ret = _gnutls_buffer_append_prefix(buf, 16,
+							   length * 2 + 1);
+			if (ret < 0)
+				return gnutls_assert_val(ret);
+
+			ret = _gnutls_buffer_append_prefix(buf, 8, length * 2);
+			if (ret < 0)
+				return gnutls_assert_val(ret);
+
+			for (size_t i = 0; i < length; i++) {
+				ret = _gnutls_buffer_append_prefix(
+					buf, 16,
+					session->internals.ech.outer_exts[i]);
+				if (ret < 0)
+					return gnutls_assert_val(ret);
+			}
+		}
+
+	} while (next > 2);
+
+	/* forbid leftovers */
+	if (next > 0)
+		gnutls_assert();
+
+	/* add modified ext_size */
+	size = buf->length - offset - 2;
+	_gnutls_write_uint16(size, &buf->data[offset]);
+
+	/* add padding*/
+	if (srv_name_len > 0) {
+		int n = max_name_len - srv_name_len;
+		if (n > 0) {
+			pad_len = n;
+		}
+	} else {
+		pad_len = sni_pad_len + max_name_len;
 	}
 
-	hver = _gnutls_legacy_version_max(session);
-	//TODO: Session resumption
-	min_ver = _gnutls_legacy_version_max(session);
+	pad_len = 31 - ((buf->length + pad_len - 1) % 32);
+	ret = _gnutls_buffer_append_data(buf, zeroes, pad_len);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	return 0;
+
+cleanup:
+	_gnutls_buffer_clear(buf);
+	return ret;
+}
+
+/* This function generate clientHelloInner */
+static int gen_client_hello_inner(gnutls_session_t session,
+				  gnutls_buffer_st *buf)
+{
+	int ret = 0, type;
+	const version_entry_st *hver, *min_ver, *max_ver;
+	uint8_t tver[2];
+	bool rehandshake = false;
+	bool resuming = false;
+	unsigned add_sr_scsv = 0;
+
+	uint8_t *session_id;
+	uint8_t session_id_len;
+	uint8_t ech_gen_prev;
+
+	/* note that rehandshake is different than resuming
+		 */
+	if (session->internals.initial_negotiation_completed)
+		rehandshake = true;
+
+	ret = _gnutls_buffer_init_handshake_mbuffer(buf);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	/* if we are resuming a session then we set the
+		 * version number to the previously established.
+		 */
+	if (session->internals.resumption_requested == 0 &&
+	    session->internals.premaster_set == 0) {
+		if (rehandshake) /* already negotiated version thus version_max == negotiated version */
+			hver = get_version(session);
+		else /* new handshake. just get the max */
+			hver = _gnutls_legacy_version_max(session);
+	} else {
+		/* we are resuming a session */
+		resuming = true;
+
+		hver = session->internals.resumed_security_parameters.pversion;
+
+		if (hver && hver->tls13_sem)
+			hver = _gnutls_legacy_version_max(session);
+	}
+
+	if (hver == NULL) {
+		gnutls_assert();
+		if (session->internals.flags & INT_FLAG_NO_TLS13)
+			ret = GNUTLS_E_INSUFFICIENT_CREDENTIALS;
+		else
+			ret = GNUTLS_E_NO_PRIORITIES_WERE_SET;
+		return gnutls_assert_val(ret);
+	}
 
 	if (unlikely(session->internals.default_hello_version[0] != 0)) {
 		tver[0] = session->internals.default_hello_version[0];
@@ -307,127 +512,114 @@ static int gen_client_hello_variant(gnutls_session_t session,
 		tver[1] = hver->minor;
 	}
 	ret = _gnutls_buffer_append_data(buf, tver, 2);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
+	if (ret < 0)
+		gnutls_assert_val(ret);
+
+	_gnutls_handshake_log("HSK[%p]: Adv. version: %u.%u\n", session,
+			      (unsigned)tver[0], (unsigned)tver[1]);
+
+	min_ver = _gnutls_version_lowest(session);
+	max_ver = _gnutls_version_max(session);
+	if (min_ver == NULL || max_ver == NULL)
+		return gnutls_assert_val(GNUTLS_E_NO_PRIORITIES_WERE_SET);
+
+	/* if we are replying to an HRR the version is already negotiated */
+	if (!(session->internals.hsk_flags & HSK_HRR_RECEIVED) ||
+	    !get_version(session)) {
+		/* Set the version we advertized as maximum
+			 * (RSA uses it). */
+		set_adv_version(session, hver->major, hver->minor);
+		if (_gnutls_set_current_version(session, hver->id) < 0)
+			return gnutls_assert_val(
+				GNUTLS_E_UNSUPPORTED_VERSION_PACKET);
 	}
 
-	if (gen_for == ECH_GEN_INNER || gen_for == ECH_GEN_ENCODED_INNER) {
-		ret = _gnutls_buffer_append_data(
-			buf, session->security_parameters.client_inner_random,
-			GNUTLS_RANDOM_SIZE);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-	} else if (gen_for == ECH_GEN_AAD) {
-		ret = _gnutls_buffer_append_data(
-			buf, session->security_parameters.client_random,
-			GNUTLS_RANDOM_SIZE);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-	}
+	/* Generate random data */
+	ret = gen_client_inner_random(session);
+	if (ret < 0)
+		gnutls_assert_val(ret);
 
-	if (gen_for == ECH_GEN_INNER || gen_for == ECH_GEN_AAD) {
+	ret = _gnutls_buffer_append_data(
+		buf, session->security_parameters.client_inner_random,
+		GNUTLS_RANDOM_SIZE);
+	if (ret < 0)
+		gnutls_assert_val(ret);
+
+	/* session id */
+	if (!resuming) {
 		session_id = session->security_parameters.session_id;
 		session_id_len = session->security_parameters.session_id_size;
-		ret = _gnutls_buffer_append_data_prefix(buf, 8, session_id,
-							session_id_len);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-	} else if (gen_for == ECH_GEN_ENCODED_INNER) {
-		ret = _gnutls_buffer_append_prefix(buf, 8, 0);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
+	} else {
+		session_id = session->internals.resumed_security_parameters
+				     .session_id;
+		session_id_len = session->internals.resumed_security_parameters
+					 .session_id_size;
 	}
 
+	ret = _gnutls_buffer_append_data_prefix(buf, 8, session_id,
+						session_id_len);
+	if (ret < 0)
+		gnutls_assert_val(ret);
+
+	/* FIX: */
+
+	/* Copy the DTLS cookie
+		 */
+	if (IS_DTLS(session)) {
+		ret = _gnutls_buffer_append_data_prefix(
+			buf, 8, session->internals.dtls.dcookie.data,
+			session->internals.dtls.dcookie.size);
+		if (ret < 0)
+			gnutls_assert_val(ret);
+
+		_gnutls_free_datum(&session->internals.dtls.dcookie);
+	}
+
+	/* ciphersuites */
 	ret = _gnutls_get_client_ciphersuites(session, buf, min_ver,
 					      add_sr_scsv);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
+	if (ret < 0)
+		gnutls_assert_val(ret);
 
-	/* Copy the compression methods.*/
+	/* Copy the compression methods.
+		 */
 	ret = append_null_comp(session, buf);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
+	if (ret < 0)
+		gnutls_assert_val(ret);
 
-	if (_gnutls_version_has_extensions(hver)) {
-		type = GNUTLS_EXT_ANY;
-	} else {
-		type = GNUTLS_EXT_MANDATORY;
-	}
-
-	ech_gen_prev = session->internals.ech.gen_ext;
-	if (gen_for == ECH_GEN_INNER)
-		session->internals.ech.gen_ext = ECH_GEN_INNER;
-	else if (gen_for == ECH_GEN_ENCODED_INNER)
-		session->internals.ech.gen_ext = ECH_GEN_ENCODED_INNER;
-	else if (gen_for == ECH_GEN_AAD)
-		session->internals.ech.gen_ext = ECH_GEN_AAD;
-
-	size_t exts_offset = _gnutls_ext_get_extensions_offset(session);
-	ret = _gnutls_gen_hello_extensions(session, buf,
-					   GNUTLS_EXT_FLAG_CLIENT_HELLO, type);
-	_gnutls_ext_set_extensions_offset(session, exts_offset);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
-	/* Revert it back to original */
-	session->internals.ech.gen_ext = ech_gen_prev;
-
-	if (gen_for == ECH_GEN_ENCODED_INNER) {
-		/* Add padding*/
-		size_t pad_len = 0;
-		size_t sni_pad_len = 9;
-		uint8_t zeroes[32];
-		memset(zeroes, 0, 32);
-
-		size_t srv_name_len =
-			strlen(session->internals.ech.config->public_name);
-		size_t max_name_len =
-			session->internals.ech.config->max_name_len;
-		if (srv_name_len > 0) {
-			int n = max_name_len - srv_name_len;
-			if (n > 0) {
-				pad_len += n;
-			}
+	/* Generate and copy TLS extensions. */
+	if (session->internals.priorities->no_extensions == 0) {
+		if (_gnutls_version_has_extensions(hver)) {
+			type = GNUTLS_EXT_ANY;
 		} else {
-			pad_len += sni_pad_len + max_name_len;
+			type = GNUTLS_EXT_MANDATORY;
 		}
 
-		pad_len = 31 - ((buf->length + pad_len - 1) % 32);
+		ech_gen_prev = session->internals.ech.gen_ext;
+		session->internals.ech.gen_ext = ECH_GEN_INNER;
 
-		/* encode inner */
-		ret = _gnutls_buffer_append_data(buf, zeroes, pad_len);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
+		/* This offset points for clientHelloOuter extenions offset */
+		size_t exts_offset = _gnutls_ext_get_extensions_offset(session);
+
+		ret = _gnutls_gen_hello_extensions(
+			session, buf, GNUTLS_EXT_FLAG_CLIENT_HELLO, type);
+		if (ret < 0)
+			return gnutls_assert_val(ret);
+
+		/* Revert it back to original */
+		_gnutls_ext_set_extensions_offset(session, exts_offset);
+		session->internals.ech.gen_ext = ech_gen_prev;
 	}
-	return ret;
-cleanup:
-	_gnutls_buffer_clear(buf);
+
+	/* TODO: Early Flight Data */
+
 	return ret;
 }
 
-/* for in case ech got accept this function keeps clientHelloInner handshake message 
- * 
- * This code is extracted & modified part of originally implemented lib/handshake.c:handshake_hash_add_sent() function
-*/
-static int gen_client_inner_handshake_hash_buffer(gnutls_session_t session)
+/* This generates encodedClientHelloInner */
+static int gen_encoded_inner(gnutls_session_t session,
+			     gnutls_buffer_t encoded_inner)
 {
-	// TODO: consider REVIEW
 	int ret = 0;
 	uint8_t *data;
 	uint32_t datasize, i_datasize;
@@ -436,9 +628,16 @@ static int gen_client_inner_handshake_hash_buffer(gnutls_session_t session)
 	gnutls_buffer_st inner;
 	_gnutls_buffer_init(&inner);
 
-	ret = gen_client_hello_variant(session, &inner, ECH_GEN_INNER);
+	ret = gen_client_hello_inner(session, &inner);
 	if (ret < 0) {
-		return gnutls_assert_val(ret);
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	ret = get_encoded_inner(session, &inner, encoded_inner);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
 	}
 
 	_gnutls_debug_log(
@@ -454,6 +653,7 @@ static int gen_client_inner_handshake_hash_buffer(gnutls_session_t session)
 	data[pos++] = (uint8_t)REAL_HSK_TYPE(GNUTLS_HANDSHAKE_CLIENT_HELLO);
 	_gnutls_write_uint24(_mbuffer_get_udata_size(bufel), &data[pos]);
 
+	/* adds clientHelloInner hash buffer in session */
 	ret = _gnutls_buffer_append_data(
 		&session->internals.handshake_hash_buffer_inner, data,
 		datasize);
@@ -465,11 +665,15 @@ static int gen_client_inner_handshake_hash_buffer(gnutls_session_t session)
 	session->internals.handshake_hash_buffer_inner_client_hello_len =
 		session->internals.handshake_hash_buffer_inner.length;
 
-	// TODO: Consider sending a PSK
+	return ret;
+
+cleanup:
+	_gnutls_buffer_clear(&inner);
 	return ret;
 }
 
-static int gen_client_grease_ext(gnutls_session_t session, ech_ext_st *priv)
+static int send_client_grease_ext(gnutls_session_t session,
+				  gnutls_buffer_t extdata, ech_ext_st *priv)
 {
 	int ret = 0;
 	nettle_random_func *yarrow_rnd = (nettle_random_func *)yarrow256_random;
@@ -530,20 +734,98 @@ static int gen_client_grease_ext(gnutls_session_t session, ech_ext_st *priv)
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
+	/* Append extension data */
+	ret = _gnutls_buffer_append_data(extdata, &priv->type, 1);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	ret = _gnutls_buffer_append_prefix(extdata, 16,
+					   priv->hpke_suite.kdf_id);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	ret = _gnutls_buffer_append_prefix(extdata, 16,
+					   priv->hpke_suite.aead_id);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	ret = _gnutls_buffer_append_data(extdata, &priv->config_id, 1);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	ret = _gnutls_buffer_append_data_prefix(extdata, 16, priv->enc,
+						priv->enc_len);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	ret = _gnutls_buffer_append_data_prefix(extdata, 16, priv->payload,
+						priv->payload_len);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
 	return ret;
 }
 
-static int gen_client_real_ext(gnutls_session_t session, ech_config_t *config,
-			       const ech_hpke_suite_t *hpke_suite,
-			       ech_ext_st *priv)
+static int get_outer_aad(gnutls_session_t session, gnutls_buffer_t extdata,
+			 ech_ext_st *priv, size_t ech_offset,
+			 gnutls_buffer_t aad)
+{
+	int ret = 0;
+	size_t startp, size, pos;
+	uint8_t *zeroes = NULL;
+
+	startp = sizeof(mbuffer_st) + HANDSHAKE_HEADER_SIZE(session);
+	ech_offset = ech_offset - startp;
+	ret = _gnutls_buffer_append_data(aad, extdata->data + startp,
+					 extdata->length - startp);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	/* aad have all its ech payload bytes zero */
+	zeroes = (uint8_t *)gnutls_calloc(priv->payload_len, sizeof(uint8_t));
+	if (!zeroes)
+		return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
+
+	ret = _gnutls_buffer_append_data_prefix(aad, 16, zeroes,
+						priv->payload_len);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	/* ech extension size */
+	size = aad->length - ech_offset;
+	_gnutls_write_uint16(size, &aad->data[ech_offset - 2]);
+
+	/* append final total extentions length */
+	pos = _gnutls_ext_get_extensions_offset(session) - startp;
+
+	/* size of all extensions*/
+	size = aad->length - pos - 2;
+	_gnutls_write_uint16(size, &aad->data[pos]);
+
+	return ret;
+
+cleanup:
+	gnutls_free(zeroes);
+	return ret;
+}
+
+static int send_client_real_ext(gnutls_session_t session,
+				gnutls_buffer_t extdata, ech_config_t *config,
+				const ech_hpke_suite_t *hpke_suite,
+				ech_ext_st *priv)
 {
 	if (!(config && hpke_suite)) {
 		return gnutls_assert_val(-1);
 	}
 
 	int ret = 0;
-	gnutls_buffer_st aad, encoded_inner, info;
-	size_t enc_len = 0;
+	gnutls_buffer_st encoded_inner, info, aad;
+
+	size_t enc_len = 0, ct_len, ech_offset;
 	uint8_t *pkr = config->pk;
 	size_t pkr_len = config->pk_len;
 	uint8_t *enc = NULL, *shared_secret = NULL;
@@ -551,7 +833,6 @@ static int gen_client_real_ext(gnutls_session_t session, ech_config_t *config,
 	const char *data = "tls ech\0";
 	uint64_t seq_n = 0;
 	uint8_t *ct = NULL;
-	size_t ct_len;
 	const size_t tag_len = 16;
 
 	nettle_random_func *yarrow_rnd = (nettle_random_func *)yarrow256_random;
@@ -608,40 +889,69 @@ static int gen_client_real_ext(gnutls_session_t session, ech_config_t *config,
 		goto cleanup;
 	}
 
+	session->internals.ech.enc = enc;
+	session->internals.ech.enc_len = enc_len;
+
+	priv->type = OUTER;
+	priv->config_id = config->config_id;
+	priv->hpke_suite = (*hpke_suite);
+	priv->enc = enc;
+	priv->enc_len = enc_len;
+
+	ech_offset = extdata->length;
+
+	/* append ech extension data except payload */
+	ret = _gnutls_buffer_append_data(extdata, &priv->type, 1);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	ret = _gnutls_buffer_append_prefix(extdata, 16,
+					   priv->hpke_suite.kdf_id);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+	ret = _gnutls_buffer_append_prefix(extdata, 16,
+					   priv->hpke_suite.aead_id);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	ret = _gnutls_buffer_append_data(extdata, &priv->config_id, 1);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+	ret = _gnutls_buffer_append_data_prefix(extdata, 16, priv->enc,
+						priv->enc_len);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
 	_gnutls_handshake_log(
 		"\033[1;34mEXT[%p]: Generating ECH payload for Outer\033[0m\n",
 		session);
 
-	/* Generate client random data for clientHelloInner variant */
-	ret = gen_client_inner_random(session);
+	ret = gen_encoded_inner(session, &encoded_inner);
 	if (ret < 0) {
 		gnutls_assert();
 		goto cleanup;
 	}
 
-	/* set encode argument to true, generate encoded inner */
-	ret = gen_client_hello_variant(session, &encoded_inner,
-				       ECH_GEN_ENCODED_INNER);
+	/* Facillate generating clientHelloOuter */
+	priv->payload_len = encoded_inner.length + tag_len;
+
+	ret = get_outer_aad(session, extdata, priv, ech_offset, &aad);
 	if (ret < 0) {
 		gnutls_assert();
 		goto cleanup;
 	}
 
-	session->internals.ech.outer_ech_payload_len =
-		encoded_inner.length + tag_len;
-	session->internals.ech.enc = enc;
-	session->internals.ech.enc_len = enc_len;
-
-	ret = gen_client_hello_variant(session, &aad, ECH_GEN_AAD);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
-	ret = gen_client_inner_handshake_hash_buffer(session);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
+	/* Encrypt & generate payload for ClientHelloOuter */
 	ret = hpke_seal(aad.data, aad.length, encoded_inner.data,
 			encoded_inner.length, &ct, &ct_len, aead, key,
 			base_nonce, &seq_n);
@@ -650,22 +960,29 @@ static int gen_client_real_ext(gnutls_session_t session, ech_config_t *config,
 		goto cleanup;
 	}
 
-	priv->type = OUTER;
-	priv->config_id = config->config_id;
-	priv->hpke_suite = (*hpke_suite);
-	priv->enc = enc;
-	priv->enc_len = enc_len;
 	priv->payload = ct;
 	priv->payload_len = ct_len;
+
+	ret = _gnutls_buffer_append_data_prefix(extdata, 16, priv->payload,
+						priv->payload_len);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
 
 	_gnutls_handshake_log(
 		"\033[1;34mEXT[%p]: Successfully generated ECH payload for Outer\033[0m\n",
 		session);
 
 cleanup:
-	gnutls_free(shared_secret);
-	_gnutls_buffer_clear(&aad);
 	_gnutls_buffer_clear(&info);
+	_gnutls_buffer_clear(&aad);
+	_gnutls_buffer_clear(&encoded_inner);
+	gnutls_free(ct);
+	gnutls_free(key);
+	gnutls_free(base_nonce);
+	gnutls_free(exporter_secret);
+	gnutls_free(shared_secret);
 	return ret;
 }
 
@@ -678,39 +995,13 @@ static int _gnutls_ech_send_params(gnutls_session_t session,
 
 	int ret = 0;
 	ech_ext_st *priv = NULL;
-	const version_entry_st *hver = _gnutls_version_max(session);
 
 	if (!IS_SERVER(session)) {
 		priv = (ech_ext_st *)gnutls_malloc(sizeof(ech_ext_st));
-		if (priv == NULL)
+		if (!priv)
 			return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
 
-		if (session->internals.ech.gen_ext == ECH_GEN_AAD) {
-			priv->type = OUTER;
-			priv->hpke_suite.kdf_id =
-				session->internals.ech.hpke_suite->kdf_id;
-			priv->hpke_suite.aead_id =
-				session->internals.ech.hpke_suite->aead_id;
-
-			size_t len =
-				session->internals.ech.outer_ech_payload_len;
-			uint8_t *data =
-				(uint8_t *)gnutls_calloc(len, sizeof(uint8_t));
-			if (!data) {
-				ret = gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
-				goto cleanup;
-			}
-			memset(data, 0, len);
-
-			priv->config_id =
-				session->internals.ech.config->config_id;
-			priv->enc = session->internals.ech.enc;
-			priv->enc_len = session->internals.ech.enc_len;
-			priv->payload = data;
-			priv->payload_len = len;
-		} else if (session->internals.ech.gen_ext == ECH_GEN_INNER ||
-			   session->internals.ech.gen_ext ==
-				   ECH_GEN_ENCODED_INNER) {
+		if (session->internals.ech.gen_ext == ECH_GEN_INNER) {
 			/* ClientHelloInnner */
 			priv->type = INNER;
 			ret = _gnutls_buffer_append_data(extdata, &priv->type,
@@ -725,10 +1016,9 @@ static int _gnutls_ech_send_params(gnutls_session_t session,
 			const ech_hpke_suite_t *hpke_suite =
 				session->internals.ech.hpke_suite;
 
-			if (config && hpke_suite && hver->id > GNUTLS_TLS1_2 &&
-			    hver->id < GNUTLS_DTLS_VERSION_MIN) {
+			if (config && hpke_suite &&
+			    !session->internals.ech.greased) {
 				// Real ECH
-				session->internals.ech.greased = false;
 
 				_gnutls_debug_log(
 					"ECH: using config [confid_id: %d] [public_name: %s]\n",
@@ -738,61 +1028,24 @@ static int _gnutls_ech_send_params(gnutls_session_t session,
 					config->kem_id, hpke_suite->kdf_id,
 					hpke_suite->aead_id);
 
-				ret = gen_client_real_ext(session, config,
-							  hpke_suite, priv);
+				ret = send_client_real_ext(session, extdata,
+							   config, hpke_suite,
+							   priv);
 				if (ret < 0) {
 					gnutls_assert();
 					goto cleanup;
 				}
-			} else {
-				// Grease ECH
-				ret = gen_client_grease_ext(session, priv);
-				if (ret < 0) {
-					gnutls_assert();
-					goto cleanup;
-				}
-				//session->internals.ech.greased = true;
+				return 0;
+			}
+			// Grease ECH
+			ret = send_client_grease_ext(session, extdata, priv);
+			if (ret < 0) {
+				gnutls_assert();
+				goto cleanup;
 			}
 		}
-
-		ret = _gnutls_buffer_append_data(extdata, &priv->type, 1);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-
-		ret = _gnutls_buffer_append_prefix(extdata, 16,
-						   priv->hpke_suite.kdf_id);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-		ret = _gnutls_buffer_append_prefix(extdata, 16,
-						   priv->hpke_suite.aead_id);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-
-		ret = _gnutls_buffer_append_data(extdata, &priv->config_id, 1);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-		ret = _gnutls_buffer_append_data_prefix(extdata, 16, priv->enc,
-							priv->enc_len);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-
-		_gnutls_buffer_append_data_prefix(extdata, 16, priv->payload,
-						  priv->payload_len);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
 	} else {
+		/* SERVER */
 		if (session->internals.ech.greased) {
 			/* send back retry configs in response to ClientHelloOuter */
 			/* TODO: how to get this retry config */
@@ -825,7 +1078,7 @@ static int _gnutls_ech_send_params(gnutls_session_t session,
 				return 0;
 			}
 		} else {
-			/* TODO: if it;s backend server */
+			/* TODO: if it's backend server */
 
 			/* Sends HRR in reponse to the ClientHelloInner, later it gets update
 		   with hrr_accept_confirmation */

@@ -144,26 +144,23 @@ static int _gnutls_server_name_send_params(gnutls_session_t session,
 	int total_size = 0, ret = 0;
 	gnutls_datum_t name;
 
-	ret = _gnutls_hello_ext_get_datum(session, GNUTLS_EXTENSION_SERVER_NAME,
-					  &name);
-	if (ret < 0)
-		return 0;
-
 #ifdef ENABLE_ECH
-	// TODO: Too much fragile, highly depending on checks
 	/* If client is greased (don't have valid configs) using real SNI */
-
 	/* TODO: Determine a client-facing server name for SNI in case of GREASE*/
-	if (!IS_SERVER(session) && session->internals.ech_enabled) {
-		if ((session->internals.ech.gen_ext == ECH_GEN_OUTER ||
-		     session->internals.ech.gen_ext == ECH_GEN_AAD) &&
-		    !session->internals.ech.greased) {
-			name.data = (unsigned char *)session->internals.ech
-					    .config->public_name;
-			name.size = strlen((const char *)name.data);
-		}
-	}
+	if (!IS_SERVER(session) && IS_ECH && !session->internals.ech.greased &&
+	    (session->internals.ech.gen_ext == ECH_GEN_OUTER)) {
+		name.data = (unsigned char *)
+				    session->internals.ech.config->public_name;
+		name.size = strlen((const char *)name.data);
+
+	} else
 #endif
+	{
+		ret = _gnutls_hello_ext_get_datum(
+			session, GNUTLS_EXTENSION_SERVER_NAME, &name);
+		if (ret < 0)
+			return 0;
+	}
 
 	/* this function sends the client extension data (dnsname)
 	 */

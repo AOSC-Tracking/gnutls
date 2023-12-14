@@ -1627,9 +1627,9 @@ static int handshake_hash_add_recvd(gnutls_session_t session,
 #ifdef ENABLE_ECH
 /* ECH: This function update handshake hash buffer with CHInner */
 inline static int
-handshake_hash_update_recvd_with_inner(gnutls_session_t session,
-				       gnutls_handshake_description_t recv_type,
-				       uint8_t *header, uint16_t header_size)
+ech_handshake_hash_update_recvd(gnutls_session_t session,
+				gnutls_handshake_description_t recv_type,
+				uint8_t *header, uint16_t header_size)
 {
 	int ret;
 
@@ -1643,6 +1643,18 @@ handshake_hash_update_recvd_with_inner(gnutls_session_t session,
 	ret = handshake_hash_add_recvd(session, recv_type, header, header_size,
 				       dataptr, datalen);
 	return ret;
+}
+
+/* ECH: this function update the handhshake data buffer with CHInner */
+inline static void ech_update_hsk_data(gnutls_session_t session,
+				       handshake_buffer_st *hsk)
+{
+	/* clear previous hsk.data buffer */
+	_gnutls_buffer_clear(&hsk->data);
+
+	hsk->data = session->internals.ech.client_hello_inner;
+	hsk->length = hsk->data.length;
+	_gnutls_buffer_init(&session->internals.ech.client_hello_inner);
 }
 #endif
 
@@ -1771,37 +1783,35 @@ int _gnutls_recv_handshake(gnutls_session_t session,
 				}
 			}
 
-			/* TODO: Check if it's required to update hsk.data */
-			if (session->internals.ech_enabled &&
-			    !session->internals.ech.greased) {
-				gnutls_buffer_t inner =
-					&session->internals.ech
-						 .client_hello_inner;
-
-				ret = read_client_hello(session, inner->data,
-							inner->length);
-			} else
-#endif
-			{
-				ret = read_client_hello(session, hsk.data.data,
-							hsk.data.length);
-			}
-			if (ret < 0) {
-				gnutls_assert();
-				goto cleanup;
-			}
-
-#ifdef ENABLE_ECH
+			/* if preprocessing successful, go with ClientHelloInner */
 			if (IS_ECH && !session->internals.ech.greased) {
-				ret = handshake_hash_update_recvd_with_inner(
+				/* update ClientHello hsk hash buffer with ClientHelloInner */
+				ret = ech_handshake_hash_update_recvd(
 					session, hsk.rtype, hsk.header,
 					hsk.header_size);
 				if (ret < 0) {
 					gnutls_assert();
 					goto cleanup;
 				}
+
+				ech_update_hsk_data(session, &hsk);
+
+				/* update the reference to full ClientHello */
+				ret = _gnutls_ext_set_full_client_hello(session,
+									&hsk);
+				if (ret < 0) {
+					gnutls_assert();
+					goto cleanup;
+				}
 			}
 #endif
+
+			ret = read_client_hello(session, hsk.data.data,
+						hsk.data.length);
+			if (ret < 0) {
+				gnutls_assert();
+				goto cleanup;
+			}
 		}
 
 		break;
@@ -2560,15 +2570,13 @@ static int send_client_hello(gnutls_session_t session, int again)
 
 #ifdef ENABLE_ECH
 			if (IS_ECH) {
-				// TODO: check if can be remove this condition from here
-				if (!session->internals.ech.config) {
-					session->internals.ech.greased = true;
-				}
-				session->internals.ech.accepted = false;
-
 				_gnutls_handshake_log(
 					"\033[1;32mEXT[%p]: Generating extensions for clientHelloOuter\033[0m\n",
 					session);
+
+				if (max_ver->id < GNUTLS_TLS1_3 ||
+				    (max_ver->id >= GNUTLS_DTLS_VERSION_MIN))
+					session->internals.ech.greased = true;
 
 				/* IMP: change it to ECH_GEN_OUTER to generate outer exts */
 				session->internals.ech.gen_ext = ECH_GEN_OUTER;

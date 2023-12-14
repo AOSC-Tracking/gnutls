@@ -1672,16 +1672,11 @@ typedef struct {
 		struct ech_config_st *config;
 		struct ech_hpke_suite_st *hpke_suite;
 
-		/* Generating Outer or Inner clientHello Extensions for ECH */
+		/* flag to generate exts data for outerCH or innerCH */
 		enum {
 			ECH_GEN_OUTER = 0,
-			ECH_GEN_INNER,
-			ECH_GEN_ENCODED_INNER,
-			ECH_GEN_AAD
+			ECH_GEN_INNER
 		} gen_ext;
-
-		/* ClientHelloOuter gnutls_extension_ech payload length */
-		size_t outer_ech_payload_len;
 
 		/* Keeps the ordered extensions to compress */
 		uint16_t outer_exts[MAX_EXT_TYPES];

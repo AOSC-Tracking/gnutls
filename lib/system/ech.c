@@ -88,7 +88,6 @@ int gnutls_session_set_ech_config(gnutls_session_t session,
 	ret = _gnutls_ech_select_config(configs, &selected_config,
 					&selected_hpke_suite);
 	if (!ret) {
-		session->internals.ech.greased = true;
 		_gnutls_debug_log(
 			"ECH: No valid configs, proceeding with grease ECH\n");
 		return 0;
@@ -135,6 +134,9 @@ int gnutls_session_set_ech_config(gnutls_session_t session,
 	/* copy selected hpke ciphersuite in session */
 	ALLOCCPY(session->internals.ech.hpke_suite, selected_hpke_suite,
 		 sizeof(ech_hpke_suite_t), ech_hpke_suite_t);
+
+	/* valid config selected, disable grease ech */
+	session->internals.ech.greased = false;
 
 	return ret;
 

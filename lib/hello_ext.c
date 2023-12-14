@@ -439,6 +439,79 @@ static int shuffle_exts(extensions_t *exts, size_t size)
 	return 0;
 }
 
+static int ech_gen_hello_extensions(gnutls_session_t session,
+				    gnutls_buffer_st *buf,
+				    hello_ext_ctx_st *ctx)
+{
+	int ret;
+	gnutls_buffer_st *ext_buf;
+
+	/* NOTE: extensions shuffling disabled for ECH */
+	for (size_t ii = 0; ii < MAX_EXT_TYPES; ii++) {
+		if (!extfunc[ii])
+			continue;
+
+		ctx->ext = extfunc[ii];
+		ext_buf = &session->internals.sext_data[ii];
+
+		/* extensions for compression */
+		/* TODO: Do this for more than one extension & add changes in 
+		   ech.c: get_encoded_inner()
+		*/
+		if (session->internals.ech.gen_ext == ECH_GEN_OUTER) {
+			if (ii == GNUTLS_EXTENSION_KEY_SHARE) {
+				session->internals.ech.outer_exts[0] =
+					extfunc[ii]->tls_id;
+				session->internals.ech.outer_exts_len++;
+			}
+			/* not sending these for ClientHelloOuter */
+			if (ii == GNUTLS_EXTENSION_DUMBFW ||
+			    ii == GNUTLS_EXTENSION_PRE_SHARED_KEY ||
+			    ii == GNUTLS_EXTENSION_PSK_KE_MODES)
+				continue;
+		}
+
+		/* explicit extensions */
+		if (ii == GNUTLS_EXTENSION_ECH ||
+		    ii == GNUTLS_EXTENSION_SERVER_NAME ||
+		    ii == GNUTLS_EXTENSION_DUMBFW ||
+		    ii == GNUTLS_EXTENSION_PRE_SHARED_KEY) {
+			_gnutls_hello_ext_allow_reuse(session, ii);
+			ret = _gnutls_extv_append(buf, extfunc[ii]->tls_id, ctx,
+						  hello_ext_send);
+		} else {
+			if (ext_buf->data == NULL) {
+				ret = _gnutls_extv_append(ext_buf,
+							  extfunc[ii]->tls_id,
+							  ctx, hello_ext_send);
+				if (ret < 0)
+					return gnutls_assert_val(ret);
+			}
+			ret = _gnutls_buffer_append_data(buf, ext_buf->data,
+							 ext_buf->length);
+			if (ret < 0)
+				return gnutls_assert_val(ret);
+			ret = ext_buf->length;
+		}
+
+		if (ret > 0)
+			_gnutls_handshake_log(
+				"EXT[%p]: Sending extension %s/%d (%d bytes)\n",
+				session, ctx->ext->name, (int)ctx->ext->tls_id,
+				ret - 4);
+
+		/* Free serialized exts data stored in session immediately after it
+		   called for clientHelloInner. There will be no use of it after this
+		*/
+		if (session->internals.ech.gen_ext == ECH_GEN_INNER) {
+			_gnutls_buffer_clear(ext_buf);
+			/* avoid double free */
+			_gnutls_buffer_init(ext_buf);
+		}
+	}
+	return ret;
+}
+
 int _gnutls_gen_hello_extensions(gnutls_session_t session,
 				 gnutls_buffer_st *buf, gnutls_ext_flags_t msg,
 				 gnutls_ext_parse_type_t parse_point)
@@ -464,7 +537,6 @@ int _gnutls_gen_hello_extensions(gnutls_session_t session,
 
 	for (i = 0; i < session->internals.rexts_size; i++) {
 		ctx.ext = &session->internals.rexts[i];
-
 		ret = _gnutls_extv_append(buf,
 					  session->internals.rexts[i].tls_id,
 					  &ctx, hello_ext_send);
@@ -497,105 +569,12 @@ int _gnutls_gen_hello_extensions(gnutls_session_t session,
 	/* hello_ext_send() ensures we don't send duplicates, in case
 	 * of overridden extensions */
 
-	/* here this an issue, this offset need to store for both inner,outer. Rexts
-	   should be include for ech, which makes it copy huge code */
-	// TODO: require refactoring
-
 #ifdef ENABLE_ECH
 	if (!IS_SERVER(session) && session->internals.ech_enabled) {
-		gnutls_buffer_st *ext_buf;
-		gnutls_buffer_st tmp;
-
-		_gnutls_buffer_init(&tmp);
-		for (i = 0; i < MAX_EXT_TYPES; i++) {
-			size_t ii = i;
-			if (!extfunc[i])
-				continue;
-			ctx.ext = extfunc[i];
-			ext_buf = &session->internals.sext_data[i];
-
-			/* extensions for compression */
-			if (session->internals.ech.gen_ext == ECH_GEN_OUTER) {
-				if (i == GNUTLS_EXTENSION_KEY_SHARE) {
-					session->internals.ech.outer_exts[0] =
-						extfunc[ii]->tls_id;
-					session->internals.ech.outer_exts_len++;
-				}
-			}
-			if (session->internals.ech.gen_ext ==
-			    ECH_GEN_ENCODED_INNER) {
-				/* replace first ext in contiguous list of exts to compress
-				   with ech_outer_exts */
-
-				/* TODO: rename outer_exts to compressed_exts */
-				size_t gid = _gnutls_ext_tls_id_gid(
-					session,
-					session->internals.ech.outer_exts[0]);
-				if (ii == gid) {
-					size_t t =
-						GNUTLS_EXTENSION_ECH_OUTER_EXTS;
-					ctx.ext = extfunc[t];
-
-					_gnutls_buffer_clear(&tmp);
-					_gnutls_hello_ext_allow_reuse(session,
-								      t);
-					ret = _gnutls_extv_append(
-						&tmp, extfunc[t]->tls_id, &ctx,
-						hello_ext_send);
-					ext_buf = &tmp;
-				}
-				/* TODO: skip the call for remaining extensions in compressing 
-				   list including ech_outer_exts */
-				if (ii == GNUTLS_EXTENSION_ECH_OUTER_EXTS)
-					continue;
-			}
-
-			/* extensions for regeneration */
-			if (ii == GNUTLS_EXTENSION_ECH ||
-			    ii == GNUTLS_EXTENSION_SERVER_NAME) {
-				_gnutls_buffer_clear(&tmp);
-				_gnutls_hello_ext_allow_reuse(session, ii);
-				ret = _gnutls_extv_append(&tmp,
-							  extfunc[ii]->tls_id,
-							  &ctx, hello_ext_send);
-				ext_buf = &tmp;
-			} else if (ii == GNUTLS_EXTENSION_DUMBFW) {
-				/* TODO: This needs to be check */
-				_gnutls_hello_ext_allow_reuse(session, ii);
-				ret = _gnutls_extv_append(buf,
-							  extfunc[ii]->tls_id,
-							  &ctx, hello_ext_send);
-				if (ret > 0)
-					_gnutls_handshake_log(
-						"EXT[%p]: Sending extension %s/%d (%d bytes)\n",
-						session, ctx.ext->name,
-						(int)ctx.ext->tls_id, ret - 4);
-				continue;
-			} else {
-				if (ext_buf->data == NULL) {
-					ret = _gnutls_extv_append(
-						ext_buf, extfunc[ii]->tls_id,
-						&ctx, hello_ext_send);
-					if (ret < 0)
-						return gnutls_assert_val(ret);
-				}
-			}
-
-			ret = _gnutls_buffer_append_data(buf, ext_buf->data,
-							 ext_buf->length);
-			if (ret != 0)
-				return gnutls_assert_val(ret);
-
-			ret = ext_buf->length;
-			if (ret > 0)
-				_gnutls_handshake_log(
-					"EXT[%p]: Sending extension %s/%d (%d bytes)\n",
-					session, ctx.ext->name,
-					(int)ctx.ext->tls_id, ret - 4);
-		}
-	}
+		ret = ech_gen_hello_extensions(session, buf, &ctx);
+	} else
 #endif
-	if (!session->internals.ech_enabled || IS_SERVER(session)) {
+	{
 		for (i = 0; i < MAX_EXT_TYPES; i++) {
 			size_t ii = indices[i];
 			if (!extfunc[ii])

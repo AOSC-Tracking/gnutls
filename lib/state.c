@@ -732,7 +732,7 @@ int gnutls_init(gnutls_session_t *session, unsigned int flags)
 #ifdef ENABLE_ECH
 	if (!IS_SERVER((*session))) {
 		/* TODO:Allow test cases to pass */
-		(*session)->internals.ech.greased = false;
+		(*session)->internals.ech.greased = true;
 		(*session)->internals.ech.accepted = false;
 		for (unsigned int i = 0; i < MAX_EXT_TYPES; i++) {
 			_gnutls_buffer_init(
