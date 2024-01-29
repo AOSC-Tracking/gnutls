@@ -176,8 +176,7 @@ inline static unsigned _gnutls_hello_ext_is_present(gnutls_session_t session,
 inline static void _gnutls_hello_ext_allow_reuse(gnutls_session_t session,
 						 extensions_t id)
 {
-	if (session->internals.used_exts & ((ext_track_t)1 << id))
-		session->internals.used_exts &= ~((ext_track_t)1 << id);
+	session->internals.used_exts &= ~((ext_track_t)1 << id);
 }
 
 /* Adds the extension we want to send in the extensions list.

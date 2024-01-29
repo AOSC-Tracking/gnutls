@@ -730,10 +730,15 @@ int gnutls_init(gnutls_session_t *session, unsigned int flags)
 
 	(*session)->internals.ech_enabled = false;
 #ifdef ENABLE_ECH
+	/* TODO: Review */
+	(*session)->internals.ech.shared_secret = NULL;
+	(*session)->internals.ech.config = NULL;
+	(*session)->internals.ech.hpke_suite = NULL;
+
+	(*session)->internals.ech.accepted = false;
 	if (!IS_SERVER((*session))) {
-		/* TODO:Allow test cases to pass */
+		/* Allow test cases to pass */
 		(*session)->internals.ech.greased = true;
-		(*session)->internals.ech.accepted = false;
 		for (unsigned int i = 0; i < MAX_EXT_TYPES; i++) {
 			_gnutls_buffer_init(
 				&(*session)->internals.sext_data[i]);
@@ -847,7 +852,7 @@ void gnutls_deinit(gnutls_session_t session)
 	_gnutls_memory_mark_undefined(session->key.initial_stek,
 				      TICKET_MASTER_KEY_SIZE);
 #ifdef ENABLE_ECH
-	gnutls_free(session->internals.ech.enc);
+	gnutls_free(session->internals.ech.shared_secret);
 	gnutls_free(session->internals.ech.hpke_suite);
 	if (!IS_SERVER(session) && session->internals.ech.config) {
 		_gnutls_ech_deinit_config(session->internals.ech.config);
@@ -866,6 +871,7 @@ void gnutls_deinit(gnutls_session_t session)
 		gnutls_free(ptr->sk);
 		_gnutls_ech_deinit_config(ptr->config);
 	}
+	_gnutls_free_datum(&session->internals.ech.enc);
 	/* TODO: */
 	_gnutls_free_datum(&session->internals.ech.encoded_client_hello_inner);
 	_gnutls_buffer_clear(&session->internals.ech.client_hello_inner);

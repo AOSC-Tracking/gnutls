@@ -462,7 +462,7 @@ static int ech_gen_hello_extensions(gnutls_session_t session,
 			if (ii == GNUTLS_EXTENSION_KEY_SHARE) {
 				session->internals.ech.outer_exts[0] =
 					extfunc[ii]->tls_id;
-				session->internals.ech.outer_exts_len++;
+				session->internals.ech.outer_exts_len = 1;
 			}
 			/* not sending these for ClientHelloOuter */
 			if (ii == GNUTLS_EXTENSION_DUMBFW ||

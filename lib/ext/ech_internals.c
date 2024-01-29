@@ -25,175 +25,29 @@ static int generate_accept_confirmation(gnutls_session_t session,
 					gnutls_buffer_t hash_buffer,
 					uint8_t *client_random,
 					const char *label,
+					const mac_entry_st *prf,
 					uint8_t *accept_confirmation)
 {
 	int ret = 0;
 	uint8_t out[MAX_HASH_SIZE], transcript_ech_conf[MAX_HASH_SIZE];
 
-	ret = gnutls_hash_fast(
-		(gnutls_digest_algorithm_t)session->security_parameters.prf->id,
-		hash_buffer->data, hash_buffer->length, transcript_ech_conf);
+	ret = gnutls_hash_fast((gnutls_digest_algorithm_t)prf->id,
+			       hash_buffer->data, hash_buffer->length,
+			       transcript_ech_conf);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
-	ret = _tls13_init_secret2(session->security_parameters.prf,
-				  client_random, GNUTLS_RANDOM_SIZE, out);
+	ret = _tls13_init_secret2(prf, client_random, GNUTLS_RANDOM_SIZE, out);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
-	ret = _tls13_expand_secret(
-		session, label, strlen(label), transcript_ech_conf,
-		session->security_parameters.prf->output_size, out, 8,
-		accept_confirmation);
+	ret = _tls13_expand_secret2(prf, label, strlen(label),
+				    transcript_ech_conf, prf->output_size, out,
+				    8, accept_confirmation);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
 	return 0;
-}
-
-/* This function compute ech accept confirmation for server */
-int _gnutls_ech_get_accept_confirmation(gnutls_session_t session,
-					gnutls_buffer_t hsk_hash_buffer,
-					size_t hsk_hash_buffer_client_hello_len,
-					uint8_t *client_random,
-					uint8_t *accept_confirmation)
-{
-	int ret = 0;
-	gnutls_buffer_st hash_buffer;
-	size_t ch_len;
-	const char *label = "ech accept confirmation";
-
-	_gnutls_buffer_init(&hash_buffer);
-
-	/* total length of client_hello, or end mark for client hello */
-	ch_len = hsk_hash_buffer_client_hello_len;
-
-	ret = gnutls_buffer_append_data(&hash_buffer, hsk_hash_buffer->data,
-					hsk_hash_buffer->length);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
-
-	/* set the last 8bytes of server.random to zero */
-	ch_len += HANDSHAKE_HEADER_SIZE(session) + 2 + GNUTLS_RANDOM_SIZE - 8;
-	for (size_t i = ch_len; i < ch_len + 8; i++) {
-		hash_buffer.data[i] = 0;
-	}
-
-	ret = generate_accept_confirmation(session, &hash_buffer, client_random,
-					   label, accept_confirmation);
-	if (ret < 0)
-		gnutls_assert();
-
-cleanup:
-	_gnutls_buffer_clear(&hash_buffer);
-	return ret;
-}
-
-/* Client checks if server has accepted the ech or not */
-int _gnutls_ech_check_acceptance(gnutls_session_t session)
-{
-	int ret = 0;
-	gnutls_buffer_t hash_buffer_inner;
-	uint8_t accept_confirmation[8];
-	uint8_t *client_random;
-	size_t hash_buffer_ch_inner_len;
-
-	client_random = session->security_parameters.client_inner_random;
-	hash_buffer_inner = &session->internals.handshake_hash_buffer_inner;
-	hash_buffer_ch_inner_len =
-		session->internals.handshake_hash_buffer_inner_prev_len;
-
-	ret = _gnutls_ech_get_accept_confirmation(session, hash_buffer_inner,
-						  hash_buffer_ch_inner_len,
-						  client_random,
-						  accept_confirmation);
-	if (ret < 0)
-		return gnutls_assert_val(ret);
-
-	session->internals.ech.accepted = true;
-	for (int i = 0; i < 8; i++) {
-		if (accept_confirmation[i] !=
-		    session->security_parameters.server_random[24 + i]) {
-			session->internals.ech.accepted = false;
-			break;
-		}
-	}
-
-	return ret;
-}
-
-/* update server random last 8byte in server_hello & handshake_hash_buffer with accept confirmation */
-int _gnutls_ech_update_server_random(gnutls_session_t session, uint8_t *data,
-				     uint32_t datalen,
-				     uint8_t *accept_confirmation)
-{
-	int ret = 0;
-	size_t len, hsk_header_size, ch_len;
-	uint8_t *buffer;
-
-	hsk_header_size = HANDSHAKE_HEADER_SIZE(session);
-	/* replace within server hello */
-
-	/* 2version_bytes, 8accept_confirmation_bytes */
-	DECR_LEN(datalen, 2 + GNUTLS_RANDOM_SIZE + hsk_header_size);
-	data += 2 + GNUTLS_RANDOM_SIZE - 8 + hsk_header_size;
-
-	/* replace last 8 bytes of server random with accept_confirmation */
-	memcpy(data, accept_confirmation, 8);
-
-	/* replace within hash buffer */
-	ch_len = session->internals.handshake_hash_buffer_client_hello_len;
-	buffer = session->internals.handshake_hash_buffer.data;
-	len = session->internals.handshake_hash_buffer.length;
-
-	DECR_LEN(len, ch_len + hsk_header_size + 2 + GNUTLS_RANDOM_SIZE);
-	ch_len += hsk_header_size + 2 + GNUTLS_RANDOM_SIZE - 8;
-
-	for (int i = 0; i < 8; i++) {
-		buffer[ch_len + i] = accept_confirmation[i];
-	}
-
-	memcpy(&buffer[ch_len], accept_confirmation, 8);
-
-	return ret;
-}
-
-/* generate hrr_accept_confirmation */
-int _gnutls_ech_get_hrr_accept_confirmation(gnutls_session_t session,
-					    uint8_t *hrr_accept_confirmation)
-{
-	int ret = 0;
-	gnutls_buffer_st hash_buffer;
-	void *data = NULL;
-	size_t len;
-	const char *label = "hrr ech accept confirmation";
-	uint8_t *client_random;
-
-	client_random = session->security_parameters.client_random;
-
-	_gnutls_buffer_init(&hash_buffer);
-
-	data = session->internals.handshake_hash_buffer.data;
-	len = session->internals.handshake_hash_buffer.length;
-
-	ret = gnutls_buffer_append_data(&hash_buffer, data, len);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
-
-	ret = generate_accept_confirmation(session, &hash_buffer, client_random,
-					   label, hrr_accept_confirmation);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
-
-cleanup:
-	_gnutls_buffer_clear(&hash_buffer);
-	return ret;
 }
 
 /* this generates extensions data offset, indicates start position of
@@ -209,6 +63,7 @@ static int generate_exts_data_offset(gnutls_session_t session,
 	if (!data)
 		return -1;
 
+	/* TODO: May be remove this exts_offset_list from session stored data */
 	if (!exts_data_offset_list)
 		exts_data_offset_list = session->internals.exts_offset_list;
 
@@ -253,7 +108,7 @@ static int generate_exts_data_offset(gnutls_session_t session,
 					  tls_id);
 			continue;
 		}
-		session->internals.exts_offset_list[gid] = pos;
+		exts_data_offset_list[gid] = pos;
 
 		pos += size;
 	} while (next > 2);
@@ -306,6 +161,278 @@ static int find_ext_offset(gnutls_session_t session, const uint8_t *data,
 	pos += comp_size;
 
 	return pos;
+}
+
+/* This function compute ech accept confirmation against server hello */
+static int get_server_accept_confirmation(
+	gnutls_session_t session, gnutls_buffer_t hsk_hash_buffer,
+	size_t hsk_hash_buffer_client_hello_len, uint8_t *client_random,
+	uint8_t *accept_confirmation)
+{
+	int ret = 0;
+	gnutls_buffer_st hash_buffer;
+	size_t ch_len;
+	const char *label = "ech accept confirmation";
+	const mac_entry_st *prf;
+
+	_gnutls_buffer_init(&hash_buffer);
+
+	/* total length of client_hello, or end mark for client hello */
+	ch_len = hsk_hash_buffer_client_hello_len;
+
+	ret = gnutls_buffer_append_data(&hash_buffer, hsk_hash_buffer->data,
+					hsk_hash_buffer->length);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	/* set the last 8bytes of server.random to zero */
+	ch_len += HANDSHAKE_HEADER_SIZE(session) + 2 + GNUTLS_RANDOM_SIZE - 8;
+	for (size_t i = ch_len; i < ch_len + 8; i++) {
+		hash_buffer.data[i] = 0;
+	}
+
+	prf = session->security_parameters.prf;
+	ret = generate_accept_confirmation(session, &hash_buffer, client_random,
+					   label, prf, accept_confirmation);
+	if (ret < 0)
+		gnutls_assert();
+
+cleanup:
+	_gnutls_buffer_clear(&hash_buffer);
+	return ret;
+}
+
+/* [client] checks if server has accepted the ech or not */
+int _gnutls_ech_check_acceptance(gnutls_session_t session)
+{
+	int ret = 0;
+	gnutls_buffer_t hash_buffer_inner;
+	uint8_t accept_confirmation[8];
+	uint8_t *client_random;
+	size_t hash_buffer_ch_inner_len;
+
+	client_random = session->security_parameters.client_inner_random;
+	hash_buffer_inner = &session->internals.handshake_hash_buffer_inner;
+	hash_buffer_ch_inner_len =
+		session->internals.handshake_hash_buffer_inner_prev_len;
+
+	ret = get_server_accept_confirmation(session, hash_buffer_inner,
+					     hash_buffer_ch_inner_len,
+					     client_random,
+					     accept_confirmation);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	if (!memcmp(accept_confirmation,
+		    &session->security_parameters.server_random[24], 8)) {
+		session->internals.ech.accepted = true;
+		_gnutls_debug_log("ECH: Server Hello confirmation accepted!");
+	} else {
+		session->internals.ech.accepted = false;
+		_gnutls_debug_log(
+			"\033[1;31mECH: Acceptance denied by server\033[0m\n");
+	}
+	return ret;
+}
+
+/* update server random last 8byte in server_hello & handshake_hash_buffer with accept confirmation */
+int _gnutls_ech_update_server_random(gnutls_session_t session,
+				     uint8_t *srv_hello, uint32_t srv_hello_len)
+{
+	int ret = 0;
+	size_t len, hsk_header_size, ch_len;
+	uint8_t *buffer, *client_random;
+	uint8_t accept_confirmation[8];
+	gnutls_buffer_t hsk_hash_buffer;
+
+	hsk_hash_buffer = &session->internals.handshake_hash_buffer;
+	ch_len = session->internals.handshake_hash_buffer_client_hello_len;
+	client_random = session->security_parameters.client_random;
+
+	ret = get_server_accept_confirmation(session, hsk_hash_buffer, ch_len,
+					     client_random,
+					     accept_confirmation);
+	if (ret < 0) {
+		return gnutls_assert_val(ret);
+	}
+
+	hsk_header_size = HANDSHAKE_HEADER_SIZE(session);
+	/* replace within server hello */
+
+	/* 2version_bytes, 8accept_confirmation_bytes */
+	DECR_LEN(srv_hello_len, 2 + GNUTLS_RANDOM_SIZE + hsk_header_size);
+	srv_hello += 2 + GNUTLS_RANDOM_SIZE - 8 + hsk_header_size;
+
+	/* replace last 8 bytes of server random with accept_confirmation */
+	memcpy(srv_hello, accept_confirmation, 8);
+
+	/* replace within hash buffer */
+	buffer = session->internals.handshake_hash_buffer.data;
+	len = session->internals.handshake_hash_buffer.length;
+
+	DECR_LEN(len, ch_len + hsk_header_size + 2 + GNUTLS_RANDOM_SIZE);
+	ch_len += hsk_header_size + 2 + GNUTLS_RANDOM_SIZE - 8;
+
+	memcpy(&buffer[ch_len], accept_confirmation, 8);
+	return ret;
+}
+
+/* generate hrr_accept_confirmation */
+static int get_hrr_accept_confirmation(gnutls_session_t session,
+				       gnutls_buffer_t hash_buffer,
+				       const mac_entry_st *prf, uint8_t *random,
+				       uint8_t *hrr_accept_confirmation)
+{
+	int ret = 0;
+	const char *label = "hrr ech accept confirmation";
+
+	ret = generate_accept_confirmation(session, hash_buffer, random, label,
+					   prf, hrr_accept_confirmation);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+	return ret;
+}
+
+/* update server_hello(HRR) & hsk_hash_buffer with hrr accept confirmation */
+int _gnutls_ech_update_ech_payload(gnutls_session_t session, uint8_t *data,
+				   uint32_t datalen)
+{
+	int ret = 0;
+	size_t len, hsk_header_size, prev_len, session_id_size;
+	uint8_t *random;
+	size_t offset_arr[MAX_EXT_TYPES], ech_data_offset;
+	int ext_offset;
+	const mac_entry_st *prf;
+	uint8_t hrr_accept_confirmation[8];
+	gnutls_buffer_t hash_buffer;
+
+	hash_buffer = &session->internals.handshake_hash_buffer;
+	len = hash_buffer->length;
+	prf = session->security_parameters.prf;
+	random = session->security_parameters.client_random;
+
+	ret = get_hrr_accept_confirmation(session, hash_buffer, prf, random,
+					  hrr_accept_confirmation);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	hsk_header_size = HANDSHAKE_HEADER_SIZE(session);
+	/* replace within server hello */
+
+	DECR_LEN(datalen, hsk_header_size);
+	data += hsk_header_size;
+
+	session_id_size = session->security_parameters.session_id_size;
+	ext_offset = 2 + GNUTLS_RANDOM_SIZE + (session_id_size + 1) + 2 + 1;
+
+	ret = generate_exts_data_offset(session, data, datalen, ext_offset,
+					offset_arr);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	ech_data_offset = offset_arr[GNUTLS_EXTENSION_ECH];
+	/* if (!ech_data_offset) */
+	/* 	return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR); */
+
+	DECR_LEN(datalen, ech_data_offset);
+	data += ech_data_offset;
+
+	/* replace ech_payload with hrr_accept_confirmation */
+	memcpy(data, hrr_accept_confirmation, 8);
+
+	/* replace within handshake hash buffer */
+	prev_len = session->internals.handshake_hash_buffer_prev_len;
+
+	DECR_LEN(len, prev_len + hsk_header_size + ech_data_offset);
+	prev_len += hsk_header_size + ech_data_offset;
+
+	memcpy(&hash_buffer->data[prev_len], hrr_accept_confirmation, 8);
+	return ret;
+}
+
+/* [client] return 0 if hrr_accept_confirmation matches */
+int _gnutls_ech_check_hrr_acceptance(gnutls_session_t session)
+{
+	int ret = 0, ext_offset;
+	gnutls_buffer_st buffer;
+
+	const gnutls_cipher_suite_entry_st *cs;
+	const mac_entry_st *prf;
+	uint8_t *data, *ptr, *random;
+	size_t len, prev_len, ech_ext_offset;
+	size_t data_offset_list[MAX_EXT_TYPES];
+	uint8_t hrr_accept_confirmation[8];
+
+	_gnutls_buffer_init(&buffer);
+
+	cs = ciphersuite_to_entry(session->internals.hrr_cs);
+	if (unlikely(cs == NULL))
+		return gnutls_assert_val(GNUTLS_E_UNKNOWN_CIPHER_SUITE);
+
+	prf = mac_to_entry(cs->prf);
+	if (unlikely(prf == NULL))
+		return gnutls_assert_val(GNUTLS_E_UNKNOWN_CIPHER_SUITE);
+
+	random = session->security_parameters.client_inner_random;
+
+	data = session->internals.handshake_hash_buffer_inner.data;
+	len = session->internals.handshake_hash_buffer_inner.length;
+
+	ret = gnutls_buffer_append_data(&buffer, data, len);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	prev_len = session->internals.handshake_hash_buffer_inner_prev_len;
+
+	ptr = buffer.data;
+	DECR_LEN(len, prev_len + HANDSHAKE_HEADER_SIZE(session));
+	ptr += prev_len + HANDSHAKE_HEADER_SIZE(session);
+	data += prev_len + HANDSHAKE_HEADER_SIZE(session);
+
+	ext_offset = _gnutls_ext_get_extensions_offset(session);
+	ret = generate_exts_data_offset(session, ptr, len, ext_offset,
+					data_offset_list);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	/* ech payload must be all zeroes */
+	ech_ext_offset = data_offset_list[GNUTLS_EXTENSION_ECH];
+	if (!ech_ext_offset) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	DECR_LEN(len, ech_ext_offset);
+	ptr += ech_ext_offset;
+	data += ech_ext_offset;
+
+	memset(ptr, 0, 8);
+
+	ret = get_hrr_accept_confirmation(session, &buffer, prf, random,
+					  hrr_accept_confirmation);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	/* check ech hrr_acceptance */
+	if (!memcmp(hrr_accept_confirmation, data, 8)) {
+		session->internals.ech.accepted = true;
+		_gnutls_debug_log("ECH: HRR Confirmation Accepted!\n");
+	} else {
+		session->internals.ech.accepted = false;
+		_gnutls_debug_log(
+			"\033[1;31mECH: [HRR] Acceptance denied by server\033[0m\n");
+	}
+cleanup:
+	_gnutls_buffer_clear(&buffer);
+	return ret;
 }
 
 static int get_decoded_inner(gnutls_session_t session, gnutls_datum_t *data,
@@ -384,7 +511,7 @@ static int get_decoded_inner(gnutls_session_t session, gnutls_datum_t *data,
 	_gnutls_ext_set_extensions_offset(session, offset);
 
 cleanup:
-	_gnutls_free_datum(data);
+	/* _gnutls_free_datum(data); */
 	return ret;
 }
 
@@ -425,7 +552,11 @@ int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 		return gnutls_assert_val(ret);
 
 	/* check if GNUTLS_EXTENSION_ECH was even present in OuterCH */
-	if (!(session->internals.used_exts & (1 << GNUTLS_EXTENSION_ECH))) {
+	if (!_gnutls_hello_ext_is_present(session, GNUTLS_EXTENSION_ECH)) {
+		/* if second clientHelloOuter doesn't have ECH extension */
+		if (session->internals.ech.accepted)
+			return gnutls_assert_val(GNUTLS_E_MISSING_EXTENSION);
+
 		/* Proceed without ECH */
 		session->internals.ech_enabled = false;
 		return 0;
@@ -473,6 +604,7 @@ int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 	/* avoid double free */
 	_gnutls_buffer_init(&decoded_inner);
 
+	/* TODO: This may need to check manually, may not rely on negotiation */
 	/* version negotiation */
 	ret = _gnutls_parse_hello_extensions(session,
 					     GNUTLS_EXT_FLAG_CLIENT_HELLO,
@@ -493,20 +625,16 @@ int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 	}
 
 	/* check if GNUTLS_EXTENSION_ECH was present in EncodedInnerCH */
-	if (session->internals.used_exts & (1 << GNUTLS_EXTENSION_ECH)) {
-		_gnutls_hello_ext_allow_reuse(session, GNUTLS_EXTENSION_ECH);
-	} else {
-		gnutls_assert();
+	if (!_gnutls_hello_ext_is_present(session, GNUTLS_EXTENSION_ECH)) {
+		ret = gnutls_assert_val(GNUTLS_E_ILLEGAL_PARAMETER);
 		goto cleanup;
 	}
 
-	/* allow reparsing GNUTLS_EXTENSION_ECH incase of combined topology */
-	_gnutls_hello_ext_allow_reuse(session, GNUTLS_EXTENSION_ECH);
-
-	/* allow reparsing for GNUTLS_EXTENSION_SUPPORTED_VERSIONS */
-	_gnutls_hello_ext_allow_reuse(session,
-				      GNUTLS_EXTENSION_SUPPORTED_VERSIONS);
-
+	session->internals.used_exts = 0;
+	/* ECH_OUTER_EXTS should not be there after decompression */
+	_gnutls_hello_ext_save(session, GNUTLS_EXTENSION_ECH_OUTER_EXTS, 0);
+	/* FIX: */
+	_gnutls_hello_ext_save(session, GNUTLS_EXTENSION_ECH, 0);
 	return ret;
 
 cleanup:

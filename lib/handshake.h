@@ -115,6 +115,11 @@ void _gnutls_handshake_hash_buffers_clear(gnutls_session_t session);
 int _gnutls13_handshake_hash_buffers_synth(gnutls_session_t session,
 					   const mac_entry_st *prf,
 					   unsigned client);
+#ifdef ENABLE_ECH
+int _gnutls13_ech_handshake_hash_buffers_inner_synth(gnutls_session_t session,
+						     const mac_entry_st *prf,
+						     unsigned client);
+#endif
 
 #define STATE session->internals.handshake_state
 #define FINAL_STATE session->internals.handshake_final_state

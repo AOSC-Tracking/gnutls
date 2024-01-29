@@ -22,22 +22,20 @@
 #ifndef GNUTLS_LIB_EXT_ECH_PROVIDER_H
 #define GNUTLS_LIB_EXT_ECH_PROVIDER_H
 
+#include "gnutls_int.h"
 #include <ext/ech.h>
 
 int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 					gnutls_buffer_t data);
 
+/* against server hello */
 int _gnutls_ech_check_acceptance(gnutls_session_t session);
-int _gnutls_ech_get_accept_confirmation(gnutls_session_t session,
-					gnutls_buffer_t handshake_hash_buffer,
-					size_t handshake_hash_buffer_prev_len,
-					uint8_t *client_random,
-					uint8_t *accept_confirmation);
-int _gnutls_ech_get_hrr_accept_confirmation(gnutls_session_t session,
-					    uint8_t *hrr_accept_confirmation);
-
 int _gnutls_ech_update_server_random(gnutls_session_t session, uint8_t *data,
-				     uint32_t datalen,
-				     uint8_t *accept_confirmation);
+				     uint32_t datalen);
+
+/* against HRR */
+int _gnutls_ech_update_ech_payload(gnutls_session_t session, uint8_t *data,
+				   uint32_t datalen);
+int _gnutls_ech_check_hrr_acceptance(gnutls_session_t session);
 
 #endif

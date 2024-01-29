@@ -21,6 +21,7 @@
 
 #include "ech.h"
 #include "gnutls/gnutls.h"
+#include "gnutls_int.h"
 #include "str.h"
 #include <ext/ech_utils.h>
 #include "secrets.h"
@@ -599,6 +600,11 @@ int _gnutls_ech_decrypt_payload(gnutls_session_t session, gnutls_datum_t *outer,
 	if (pos == 0) {
 		ret = gnutls_assert_val(-1);
 		goto cleanup;
+	}
+
+	/* TODO: Alternate FIX */
+	if (session->internals.hsk_flags & HSK_HRR_SENT) {
+		enc_len = 0;
 	}
 
 	pos += enc_len + 10;

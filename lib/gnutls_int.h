@@ -1667,10 +1667,11 @@ typedef struct {
 		bool accepted;
 		bool backend;
 
-		uint8_t *enc;
-		size_t enc_len;
-		struct ech_config_st *config;
+		uint8_t *shared_secret;
+		uint8_t config_id;
+		gnutls_datum_t enc;
 		struct ech_hpke_suite_st *hpke_suite;
+		struct ech_config_st *config;
 
 		/* flag to generate exts data for outerCH or innerCH */
 		enum {
@@ -1693,8 +1694,7 @@ typedef struct {
 	/* This stores serialized extension data*/
 	gnutls_buffer_st sext_data[MAX_EXT_TYPES];
 	/* This offset indicate start position of exts [data] in CH excluding 
-	 * 4 bytes header. (TODO: Could be include header and ref full CH)
-	 * ([tls_id][size][data])
+	 * 4 bytes header. ([tls_id][size][data])
 	 */
 	size_t exts_offset_list[MAX_EXT_TYPES];
 #endif
