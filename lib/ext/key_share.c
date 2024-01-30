@@ -48,8 +48,9 @@ const hello_ext_entry_st ext_mod_key_share = {
 	.gid = GNUTLS_EXTENSION_KEY_SHARE,
 	.client_parse_point = _GNUTLS_EXT_TLS_POST_CS,
 	.server_parse_point = _GNUTLS_EXT_TLS_POST_CS,
-	.validity = GNUTLS_EXT_FLAG_TLS | GNUTLS_EXT_FLAG_CLIENT_HELLO |
-		    GNUTLS_EXT_FLAG_TLS13_SERVER_HELLO | GNUTLS_EXT_FLAG_HRR,
+	.validity = GNUTLS_EXT_FLAG_TLS | GNUTLS_EXT_FLAG_DTLS |
+		    GNUTLS_EXT_FLAG_CLIENT_HELLO | GNUTLS_EXT_FLAG_TLS13_SERVER_HELLO |
+		    GNUTLS_EXT_FLAG_HRR,
 	.recv_func = key_share_recv_params,
 	.send_func = key_share_send_params,
 	.pack_func = NULL,
@@ -765,8 +766,8 @@ static int key_share_send_params(gnutls_session_t session,
 		if (ret < 0)
 			return gnutls_assert_val(ret);
 
-		if (session->internals.hsk_flags &
-		    HSK_HRR_RECEIVED) { /* we know the group */
+		if (session->internals.hsk_flags & HSK_HRR_RECEIVED && 
+		    ver->id != GNUTLS_DTLS1_3) { /* we know the group */
 			group = get_group(session);
 			if (unlikely(group == NULL))
 				return gnutls_assert_val(

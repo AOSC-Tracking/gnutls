@@ -344,14 +344,16 @@ static int _tls13_set_early_keys(gnutls_session_t session,
 	}
 
 	ret = _tls13_expand_secret2(
-		session->internals.resumed_security_parameters.prf, "key", 3,
-		NULL, 0, session->key.proto.tls13.e_ckey, key_size, key_block);
+		session->internals.resumed_security_parameters.prf,
+		session->internals.transport,"key", 3, NULL, 0,
+		session->key.proto.tls13.e_ckey, key_size, key_block);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
 	ret = _tls13_expand_secret2(
-		session->internals.resumed_security_parameters.prf, "iv", 2,
-		NULL, 0, session->key.proto.tls13.e_ckey, iv_size, iv_block);
+		session->internals.resumed_security_parameters.prf,
+		session->internals.transport, "iv", 2, NULL, 0,
+		session->key.proto.tls13.e_ckey, iv_size, iv_block);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
@@ -526,6 +528,31 @@ static int _tls13_set_keys(gnutls_session_t session, hs_stage_t stage,
 				 _gnutls_bin2hex(siv_block, iv_size, buf,
 						 sizeof(buf), NULL));
 	}
+
+	/* Derive DTLS 1.3 sequence number encryption keys */
+	server_write->sn_key_size = key_size;
+	ret = _tls13_expand_secret(session, "sn", 2, NULL, 0, skey,
+				   server_write->sn_key_size,
+				   server_write->sn_key);
+	if (ret < 0) {
+		return gnutls_assert_val(ret);
+	}
+	_gnutls_hard_log("INT: dtls13: SN server key: %s\n",
+			 _gnutls_bin2hex(server_write->sn_key,
+					 server_write->sn_key_size,
+					 buf, sizeof(buf), NULL));
+
+	client_write->sn_key_size = key_size;
+	ret = _tls13_expand_secret(session, "sn", 2, NULL, 0, ckey,
+				   client_write->sn_key_size,
+				   client_write->sn_key);
+	if (ret < 0) {
+		return gnutls_assert_val(ret);
+	}
+	_gnutls_hard_log("INT: dtls13: SN client key: %s\n",
+			 _gnutls_bin2hex(client_write->sn_key,
+					 client_write->sn_key_size,
+					 buf, sizeof(buf), NULL));
 
 	client_write->level = server_write->level =
 		stage == STAGE_HS ? GNUTLS_ENCRYPTION_LEVEL_HANDSHAKE :
@@ -1312,6 +1339,7 @@ static int _tls13_init_record_state(gnutls_cipher_algorithm_t algo,
 
 	state->aead_tag_size = gnutls_cipher_get_tag_size(algo);
 	state->is_aead = 1;
+	state->sequence_number = 0;
 
 	return 0;
 }

@@ -57,6 +57,7 @@
 #include "tls13/key_update.h"
 #include "ext/pre_shared_key.h"
 #include "locks.h"
+#include "dtls13.h"
 
 static int generate_rms_keys(gnutls_session_t session);
 static int generate_hs_traffic_keys(gnutls_session_t session);
@@ -85,7 +86,8 @@ int _gnutls13_handshake_client(gnutls_session_t session)
 	case STATE99:
 	case STATE100:
 #ifdef TLS13_APPENDIX_D4
-		if (session->internals.priorities->tls13_compat_mode &&
+		if (!IS_DTLS(session) &&
+		    session->internals.priorities->tls13_compat_mode &&
 		    /* Key change is indicated by sending an EndOfEarlyData below */
 		    !(session->internals.hsk_flags &
 		      HSK_EARLY_DATA_IN_FLIGHT)) {
@@ -191,6 +193,19 @@ int _gnutls13_handshake_client(gnutls_session_t session)
 		ret = _tls13_connection_state_init(session, STAGE_APP);
 		IMED_RET_FATAL("set app keys", ret, 0);
 
+		if (!IS_DTLS(session)) {
+			STATE = STATE0;
+			break;
+		}
+		FALLTHROUGH;
+	case STATE113:
+		/* DTLS reveive ACK */
+		STATE = STATE113;
+
+		ret = gnutls_dtls13_recv_ack(session);
+		if (ret < 0)
+			return gnutls_assert_val(ret);
+
 		STATE = STATE0;
 		break;
 	default:
@@ -219,6 +234,7 @@ static int generate_non_auth_rms_keys(gnutls_session_t session)
 
 	ret = _gnutls13_compute_finished(
 		session->security_parameters.prf,
+		session->internals.transport,
 		session->key.proto.tls13.hs_ckey,
 		&session->internals.handshake_hash_buffer,
 		finished + TLS_HANDSHAKE_HEADER_SIZE);
@@ -339,6 +355,9 @@ static int generate_hs_traffic_keys(gnutls_session_t session)
 		}
 	}
 
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
 	if (null_key) {
 		uint8_t digest[MAX_HASH_SIZE];
 		unsigned digest_size;
@@ -367,6 +386,9 @@ static int generate_hs_traffic_keys(gnutls_session_t session)
 			return ret;
 		}
 	}
+
+	_gnutls_epoch_bump(session);
+	ret = _gnutls_epoch_dup(session, 1);
 
 	return 0;
 }

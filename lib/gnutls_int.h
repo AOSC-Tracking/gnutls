@@ -192,10 +192,17 @@ typedef enum record_send_state_t {
 #define DEFAULT_MAX_RECORD_SIZE 16384
 #define DEFAULT_MAX_EARLY_DATA_SIZE 16384
 #define TLS_RECORD_HEADER_SIZE 5
+#define DTLS13_RECORD_HEADER_SIZE 5 // Will be made dynamic
 #define DTLS_RECORD_HEADER_SIZE (TLS_RECORD_HEADER_SIZE + 8)
-#define RECORD_HEADER_SIZE(session) \
-	(IS_DTLS(session) ? DTLS_RECORD_HEADER_SIZE : TLS_RECORD_HEADER_SIZE)
-#define MAX_RECORD_HEADER_SIZE DTLS_RECORD_HEADER_SIZE
+#define DTLS_RESOLVE_RECORD_HEADER_SIZE(session)                                    \
+	((session->security_parameters.pversion->tls13_sem &&                       \
+	  session->security_parameters.epoch_write>1) ? DTLS13_RECORD_HEADER_SIZE : \
+							DTLS_RECORD_HEADER_SIZE)
+	
+#define RECORD_HEADER_SIZE(session)                                    \
+	(IS_DTLS(session) ? DTLS_RESOLVE_RECORD_HEADER_SIZE(session) : \
+			    TLS_RECORD_HEADER_SIZE)
+#define MAX_RECORD_HEADER_SIZE (TLS_RECORD_HEADER_SIZE + 8)
 
 #define MIN_RECORD_SIZE 512
 #define MIN_RECORD_SIZE_SMALL 64
@@ -447,7 +454,8 @@ typedef enum content_type_t {
 	GNUTLS_ALERT,
 	GNUTLS_HANDSHAKE,
 	GNUTLS_APPLICATION_DATA,
-	GNUTLS_HEARTBEAT
+	GNUTLS_HEARTBEAT,
+	GNUTLS_ACK = 26
 } content_type_t;
 
 #define GNUTLS_PK_ANY (gnutls_pk_algorithm_t) - 1
@@ -958,6 +966,8 @@ struct record_state_st {
 	unsigned is_aead;
 	uint64_t sequence_number;
 	gnutls_record_encryption_level_t level;
+	uint8_t sn_key[MAX_CIPHER_KEY_SIZE];
+	unsigned sn_key_size;
 };
 
 /* These are used to resolve relative epochs. These values are just
@@ -980,6 +990,8 @@ struct record_parameters_st {
 	uint64_t dtls_sw_next; /* The end point (next expected packet) of the sliding window without epoch */
 	uint64_t dtls_sw_bits;
 	unsigned dtls_sw_have_recv; /* whether at least a packet has been received */
+
+	uint8_t dtls13_hdr;
 
 	record_state_st read;
 	record_state_st write;
