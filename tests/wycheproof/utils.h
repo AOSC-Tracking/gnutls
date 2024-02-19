@@ -1,39 +1,17 @@
-#define ANSI_X962_CURVE_PRIME256V1_DER "06082a8648ce3d030107"
-
-
+#define SECP256R1_DUMMY_X {"\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01",32}
+#define SECP256R1_DUMMY_Y {"\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01",32}
+              
 typedef enum {
-    AdditionChain = 0,
-    CVE_2017_8932 = 1,
-    CompressedPoint = 2,
-    CompressedPublic = 3,
-    EdgeCaseDoubling = 4,
-    EdgeCaseEphemeralKey = 5,
-    EdgeCaseSharedSecret = 6,
-    InvalidAsn = 7,
-    InvalidCompressedPublic = 8,
-    InvalidCurveAttack = 9,
-    InvalidEncoding = 10,
-    InvalidPublic = 11,
-    LargeCofactor = 12,
-    Modified_curve_parameter = 13,
-    ModifiedCofactor = 14,
-    ModifiedGenerator = 15,
-    ModifiedGroup = 16,
-    ModifiedPrime = 17,
-    ModifiedPublicPoint = 18,
-    NegativeCofactor = 19,
-    Normal = 20,
-    UnnamedCurve = 21,
-    UnusedParam = 22,
-    WeakPublicKey = 23,
-    WrongCurve = 24,
-    WrongOrder = 25
-} ecdh_wycheproof_test;
-
-typedef enum {
-    DONE = 26,
-    PASS = 27,
-    FAIL = -1
+    GNUTLS_ERR = -1,
+    PASS_VALID = 0,
+    PASS_MALFORMED = 1,
+    WRONG_RESULT = 2,
+    NOT_REJECTED_INVALID = 3,
+    REJECTED_ALGORITHM = 4,
+    REJECTED_VALID = 5,
+    REJECTED_INVALID = 6,
+    WRONG_EXCEPTION = 7,
+    NOT_SUPPORT = 8
 } test_status;
 
 void gen_data(const char *hex_string, gnutls_datum_t *out);
