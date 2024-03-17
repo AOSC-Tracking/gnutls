@@ -410,9 +410,9 @@ static void cmd_parser(int argc, char **argv)
 	if (HAVE_OPT(VERBOSE))
 		verbose++;
 
-	if (HAVE_OPT(DHPARAMS_OUT)) { 
-    	if (OPT_ARG(DHPARAMS_OUT) != NULL) { 
-        	dhparams_value = OPT_ARG(DHPARAMS_OUT); 
+	if (HAVE_OPT(DHPARAMS_OUT)) {
+		if (OPT_ARG(DHPARAMS_OUT) != NULL) {
+			dhparams_value = OPT_ARG(DHPARAMS_OUT);
 		}
 	}
 }
