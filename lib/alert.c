@@ -84,6 +84,7 @@ static const gnutls_alert_entry sup_alerts[] = {
 		    N_("No supported application protocol could be negotiated")),
 	ALERT_ENTRY(GNUTLS_A_CERTIFICATE_REQUIRED,
 		    N_("Certificate is required")),
+	ALERT_ENTRY(GNUTLS_A_ECH_REQUIRED, N_("ECH Required")),
 	{ 0, NULL, NULL }
 };
 

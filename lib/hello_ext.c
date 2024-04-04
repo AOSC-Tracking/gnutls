@@ -458,7 +458,7 @@ static int ech_gen_hello_extensions(gnutls_session_t session,
 		/* TODO: Do this for more than one extension & add changes in 
 		   ech.c: get_encoded_inner()
 		*/
-		if (session->internals.ech.gen_ext == ECH_GEN_OUTER) {
+		if (session->internals.ech.gen_ext == ECH_OUTER) {
 			if (ii == GNUTLS_EXTENSION_KEY_SHARE) {
 				session->internals.ech.outer_exts[0] =
 					extfunc[ii]->tls_id;
@@ -503,7 +503,7 @@ static int ech_gen_hello_extensions(gnutls_session_t session,
 		/* Free serialized exts data stored in session immediately after it
 		   called for clientHelloInner. There will be no use of it after this
 		*/
-		if (session->internals.ech.gen_ext == ECH_GEN_INNER) {
+		if (session->internals.ech.gen_ext == ECH_INNER) {
 			_gnutls_buffer_clear(ext_buf);
 			/* avoid double free */
 			_gnutls_buffer_init(ext_buf);

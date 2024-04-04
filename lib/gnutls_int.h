@@ -1667,16 +1667,19 @@ typedef struct {
 		bool accepted;
 		bool backend;
 
+		gnutls_datum_t retry_configs;
+
 		uint8_t *shared_secret;
 		uint8_t config_id;
 		gnutls_datum_t enc;
+		gnutls_datum_t public_name;
 		struct ech_hpke_suite_st *hpke_suite;
 		struct ech_config_st *config;
 
 		/* flag to generate exts data for outerCH or innerCH */
 		enum {
-			ECH_GEN_OUTER = 0,
-			ECH_GEN_INNER
+			ECH_OUTER = 0,
+			ECH_INNER
 		} gen_ext;
 
 		/* Keeps the ordered extensions to compress */

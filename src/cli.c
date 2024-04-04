@@ -113,6 +113,13 @@ static const char *inline_commands_prefix;
 const char *psk_username = NULL;
 gnutls_datum_t psk_key = { NULL, 0 };
 
+#ifdef ENABLE_ECH
+gnutls_datum_t raw_ech_configs;
+ech_status_t ech_status;
+
+static void ech_configs_file_reader(void);
+#endif
+
 static gnutls_srp_client_credentials_t srp_cred;
 static gnutls_psk_client_credentials_t psk_cred;
 static gnutls_anon_client_credentials_t anon_cred;
@@ -465,6 +472,20 @@ static int cert_verify_callback(gnutls_session_t session)
 		canonicalize_host((char *)host, NULL, 0);
 	} else
 		host = hostname;
+
+#ifdef ENABLE_ECH
+	gnutls_ech_get_status(session, &ech_status);
+
+	if (ech_status.ech_enabled && !ech_status.ech_accepted) {
+		if (!ech_status.public_name)
+			log_msg(stdout, "[ECH]: public_name not found\n");
+		else {
+			host = (char *)ech_status.public_name;
+			log_msg(stdout, "[ECH]: verifying certificate for %s\n",
+				host);
+		}
+	}
+#endif
 
 	/* Save certificate and OCSP response */
 	if (HAVE_OPT(SAVE_CERT)) {
@@ -844,49 +865,20 @@ gnutls_session_t init_tls_session(const char *host)
 	/* enabling ech only on having this ech-configs-file option allows gnutls
 	   test cases */
 
-	if (!ENABLED_OPT(DISABLE_ECH) && HAVE_OPT(ECH_CONFIGS_FILE)) {
-		gnutls_ech_enable(session, 0);
+	if (!ENABLED_OPT(DISABLE_ECH)) {
+		gnutls_ech_enable(session, 1);
 
-		gnutls_datum_t b64_data;
-		gnutls_datum_t data;
-		gnutls_ech_config_list_t configs = NULL;
-
-		ret = gnutls_load_file(OPT_ARG(ECH_CONFIGS_FILE), &b64_data);
-		if (ret != GNUTLS_E_SUCCESS) {
-			fprintf(stderr, "\033[1;31mECH: %s, %s\033[0m\n",
-				OPT_ARG(ECH_CONFIGS_FILE),
-				gnutls_strerror(ret));
-		} else {
-			ret = gnutls_pem_base64_decode2(NULL, &b64_data, &data);
-			if (ret != GNUTLS_E_SUCCESS) {
-				fprintf(stderr,
-					"\033[1;31mECH: %s, %s\033[0m\n",
-					OPT_ARG(ECH_CONFIGS_FILE),
+		if (raw_ech_configs.data) {
+			/* TODO: Any validation for public_name? */
+			ret = gnutls_ech_set1_config(session, &raw_ech_configs,
+						     NULL);
+			/* whether to proceed without ech or Grease ECH
+				   incase of no valid configs? */
+			if (ret < 0) {
+				/* Terminating if no valid configs */
+				fprintf(stderr, "[ECH]: %s\n",
 					gnutls_strerror(ret));
-
-			} else {
-				ret = gnutls_ech_config_list_init(&configs);
-				if (ret < 0) {
-					fprintf(stderr, "[ECH]: %s\n",
-						gnutls_strerror(ret));
-					exit(1);
-				}
-
-				ret = gnutls_ech_config_list_parse(configs,
-								   &data);
-				if (ret < 0) {
-					fprintf(stderr, "[ECH]: %s\n",
-						gnutls_strerror(ret));
-					exit(1);
-				}
-
-				ret = gnutls_session_set_ech_config(session,
-								    configs);
-				if (ret < 0) {
-					fprintf(stderr, "[ECH]: %s\n",
-						gnutls_strerror(ret));
-					exit(1);
-				}
+				exit(1);
 			}
 		}
 	}
@@ -1337,6 +1329,36 @@ static void print_other_info(gnutls_session_t session)
 #endif
 }
 
+#ifdef ENABLE_ECH
+static void ech_configs_file_reader(void)
+{
+	int ret = 0;
+	if (ENABLED_OPT(DISABLE_ECH))
+		return;
+
+	gnutls_datum_t b64_data;
+
+	raw_ech_configs.data = NULL;
+	raw_ech_configs.size = 0;
+
+	if (!HAVE_OPT(ECH_CONFIGS_FILE))
+		return;
+
+	ret = gnutls_load_file(OPT_ARG(ECH_CONFIGS_FILE), &b64_data);
+	if (ret != GNUTLS_E_SUCCESS) {
+		log_msg(stdout, "\033[1;31mECH: %s, %s\033[0m\n",
+			OPT_ARG(ECH_CONFIGS_FILE), gnutls_strerror(ret));
+		return;
+	}
+
+	ret = gnutls_pem_base64_decode2(NULL, &b64_data, &raw_ech_configs);
+	if (ret != GNUTLS_E_SUCCESS) {
+		log_msg(stdout, "\033[1;31mECH: %s, %s\033[0m\n",
+			OPT_ARG(ECH_CONFIGS_FILE), gnutls_strerror(ret));
+	}
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	int ret;
@@ -1356,6 +1378,10 @@ int main(int argc, char **argv)
 #endif
 
 	cmd_parser(argc, argv);
+
+#ifdef ENABLE_ECH
+	ech_configs_file_reader();
+#endif
 
 	if (HAVE_OPT(LOGFILE)) {
 		logfile = fopen(OPT_ARG(LOGFILE), "w+");
@@ -1424,12 +1450,46 @@ int main(int argc, char **argv)
 
 	if (hd.secure) {
 		log_msg(stdout, "- Handshake was completed\n");
+	}
+#ifdef ENABLE_ECH
+	if (!ENABLED_OPT(DISABLE_ECH)) {
+		gnutls_ech_get_status(hd.session, &ech_status);
 
-		if (resume != 0)
-			if (try_resume(&hd)) {
-				retval = 1;
-				goto cleanup;
+		if (ech_status.ech_accepted) {
+			log_msg(stdout, "[ECH]:%s\n", "Success");
+		} else if (ech_status.retry_configs &&
+			   ech_status.retry_configs->data) {
+			log_msg(stdout, "[ECH]:%s\n", "RETRYING");
+
+			gnutls_free(raw_ech_configs.data);
+			raw_ech_configs.size = 0;
+
+			raw_ech_configs = *ech_status.retry_configs;
+
+			/* RETRY */
+			socket_open2(&hd, hostname, service,
+				     OPT_ARG(STARTTLS_PROTO), socket_flags,
+				     CONNECT_MSG, NULL, NULL, server_fp,
+				     client_fp);
+
+			hd.verbose = verbose;
+
+			if (hd.secure) {
+				log_msg(stdout, "- Handshake was completed\n");
 			}
+			if (ech_status.ech_accepted) {
+				log_msg(stdout, "[ECH]:%s\n", "Success");
+			}
+		} else {
+			log_msg(stdout, "[ECH]:%s\n", "FAIL");
+		}
+	}
+#endif /* ifdef ENABLE_ECH */
+	if (resume != 0) {
+		if (try_resume(&hd)) {
+			retval = 1;
+			goto cleanup;
+		}
 
 		print_other_info(hd.session);
 	}

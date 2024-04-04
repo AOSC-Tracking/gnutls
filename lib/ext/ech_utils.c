@@ -55,6 +55,9 @@ const struct hpke_aead *_gnutls_ech_get_aead(const uint16_t aead)
 
 void _gnutls_ech_deinit_config(ech_config_t *config)
 {
+	if (!config)
+		return;
+
 	gnutls_free(config->raw);
 	gnutls_free(config->pk);
 	gnutls_free(config->public_name);
@@ -209,7 +212,7 @@ int _gnutls_ech_unmarshal_config(const uint8_t *raw_config, size_t total_len,
 	DECR_LENGTH_COM(data_len, 2, return -1);
 
 	ech_config_t *config;
-	config = (ech_config_t *)gnutls_calloc(1, sizeof(*config));
+	config = (ech_config_t *)gnutls_calloc(1, sizeof(ech_config_t));
 	if (!config) {
 		return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
 	}
@@ -325,25 +328,18 @@ exit:
 	ret = -1;
 
 cleanup:
-	gnutls_free(config->raw);
-	gnutls_free(config->pk);
-	gnutls_free(config->public_name);
-	gnutls_free(config->hpke_suites);
-	gnutls_free(config->exts);
-	gnutls_free(config);
+	_gnutls_ech_deinit_config(config);
 	return ret;
 }
 
 /*
   _gnutls_ech_unmarshal_config_list:
+  @configs_l: array of pointers of ech_config_t type
   @raw_data: contain serialized ech configs data
   Return: number of correctly parsed ech configs
 */
-
-// TODO: REVIEW RETURN VALUE
-
-int _gnutls_ech_unmarshal_config_list(ech_config_list_t *configs_l,
-				      const gnutls_datum_t *raw_data)
+size_t _gnutls_ech_unmarshal_config_list(ech_config_t **configs_l,
+					 const gnutls_datum_t *raw_data)
 {
 	if (!raw_data->data || !configs_l)
 		return 0;
@@ -373,12 +369,11 @@ int _gnutls_ech_unmarshal_config_list(ech_config_list_t *configs_l,
 			p += parsed_len;
 			data_len -= parsed_len;
 			if (config)
-				configs_l->arr[j++] = config;
+				configs_l[j++] = config;
 		}
 	}
 
 	/* valid ech configs */
-	configs_l->len = j;
 	_gnutls_debug_log("Succesfully parsed ECH configs: %d\n", j);
 	return j;
 }
@@ -403,15 +398,15 @@ int _gnutls_ech_select_hpke_suite(ech_config_t *config,
 }
 
 /* Returns: 0 if no supported ech config */
-int _gnutls_ech_select_config(ech_config_list_t *configs_l,
+int _gnutls_ech_select_config(ech_config_t **configs_l, size_t len,
 			      ech_config_t **config,
 			      ech_hpke_suite_t **hpke_suite)
 {
 	if (!configs_l) {
 		return 0;
 	}
-	for (size_t i = 0; i < configs_l->len; i++) {
-		ech_config_t *tmp = configs_l->arr[i];
+	for (size_t i = 0; i < len; i++) {
+		ech_config_t *tmp = configs_l[i];
 		if (tmp && is_valid_version(tmp->version) &&
 		    is_valid_kem(tmp->kem_id) &&
 		    _gnutls_ech_select_hpke_suite(tmp, hpke_suite)) {
@@ -437,7 +432,7 @@ int _gnutls_ech_unmarshal_key_configs(const gnutls_datum_t *raw_data,
 	while (data_len > 0 && j < ECH_MAX_CONFIGS) {
 		int parsed_len;
 		ech_key_config_t *key_config;
-		ech_config_t *config;
+		ech_config_t *config = NULL;
 
 		DECR_LENGTH_COM(data_len, 2, break);
 
@@ -478,7 +473,6 @@ int _gnutls_ech_unmarshal_key_configs(const gnutls_datum_t *raw_data,
 
 	cleanup:
 		gnutls_free(key_config->sk);
-		gnutls_free(key_config->config);
 		gnutls_free(key_config);
 		break;
 	}

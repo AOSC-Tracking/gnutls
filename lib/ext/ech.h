@@ -54,10 +54,11 @@ typedef struct ech_config_st {
 	uint8_t *exts;
 } ech_config_t;
 
-typedef struct ech_config_list_st {
-	ech_config_t **arr;
-	size_t len; /* number of different ech config */
-} ech_config_list_t;
+/* TODO: Remove this */
+/* typedef struct ech_config_list_st { */
+/* 	ech_config_t **arr; */
+/* 	size_t len; /1* number of different ech config *1/ */
+/* } ech_config_list_t; */
 
 /* front facing server key */
 typedef struct ech_key_config_st {

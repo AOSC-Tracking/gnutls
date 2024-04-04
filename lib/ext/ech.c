@@ -205,9 +205,12 @@ static int _gnutls_ech_recv_params(gnutls_session_t session,
 				   const uint8_t *data, size_t data_size)
 {
 	int ret = 0;
+	unsigned ver;
 
 	if (!session->internals.ech_enabled)
 		return 0;
+
+	ver = get_num_version(session);
 
 	if (IS_SERVER(session)) {
 		ech_ext_st priv;
@@ -219,7 +222,6 @@ static int _gnutls_ech_recv_params(gnutls_session_t session,
 		}
 
 		if (priv.type == INNER && session->internals.ech.backend) {
-			unsigned ver = get_num_version(session);
 			if (ver < GNUTLS_TLS1_3 || ver > GNUTLS_DTLS0_9)
 				return gnutls_assert_val(
 					GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
@@ -276,13 +278,27 @@ static int _gnutls_ech_recv_params(gnutls_session_t session,
 		   inner variant, abort with "unsupported_extension" alert
 		   [draft-ietf-tls-esni-17#section-5-9] */
 
+		/* TLS negotiated version check */
+		/* TODO: Could validate at earlier stages */
+		if (ver < GNUTLS_TLS1_3 || ver > GNUTLS_DTLS0_9) {
+			session->internals.ech.accepted = false;
+			_gnutls_debug_log(
+				"ECH: earlier TLS version was negotiated");
+			return ret;
+		}
+
+		/* TODO: Confirm if retry configs are sent */
+		gnutls_datum_t *dat = &session->internals.ech.retry_configs;
+		ret = _gnutls_set_datum(dat, data, data_size);
+		if (ret < 0)
+			return gnutls_assert_val(ret);
+
+		/* DEBUG PURPOSE */
 		gnutls_datum_t result;
 		_gnutls_fbase64_encode(NULL, data, data_size, &result);
 		_gnutls_debug_log(
 			"\033[1;31mech_retry_configs(b64): %s\033[0m\n",
 			result.data);
-
-		/*TODO: Update configs with recieved retry-configs */
 	}
 	return ret;
 }
@@ -646,7 +662,7 @@ static int gen_client_hello_inner(gnutls_session_t session,
 		}
 
 		ech_gen_prev = session->internals.ech.gen_ext;
-		session->internals.ech.gen_ext = ECH_GEN_INNER;
+		session->internals.ech.gen_ext = ECH_INNER;
 
 		/* This offset points for clientHelloOuter extenions offset */
 		size_t exts_offset = _gnutls_ext_get_extensions_offset(session);
@@ -1053,19 +1069,34 @@ cleanup:
 static int _gnutls_ech_send_params(gnutls_session_t session,
 				   gnutls_buffer_st *extdata)
 {
+	int ret = 0;
+	ech_ext_st *priv = NULL;
+
 	if (!session->internals.ech_enabled) {
 		return 0;
 	}
-
-	int ret = 0;
-	ech_ext_st *priv = NULL;
 
 	if (!IS_SERVER(session)) {
 		priv = (ech_ext_st *)gnutls_malloc(sizeof(ech_ext_st));
 		if (!priv)
 			return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
 
-		if (session->internals.ech.gen_ext == ECH_GEN_INNER) {
+		ech_config_t *config = session->internals.ech.config;
+		const ech_hpke_suite_t *hpke_suite =
+			session->internals.ech.hpke_suite;
+
+		if (session->internals.ech.greased) {
+			// Grease ECH
+			ret = send_client_grease_ext(session, extdata, priv);
+			if (ret < 0) {
+				gnutls_assert();
+				goto cleanup;
+			}
+			return 0;
+		}
+
+		// Real ECH
+		if (session->internals.ech.gen_ext == ECH_INNER) {
 			/* ClientHelloInnner */
 			priv->type = INNER;
 			ret = _gnutls_buffer_append_data(extdata, &priv->type,
@@ -1075,38 +1106,22 @@ static int _gnutls_ech_send_params(gnutls_session_t session,
 				goto cleanup;
 			}
 			return 0;
-		} else if (session->internals.ech.gen_ext == ECH_GEN_OUTER) {
-			ech_config_t *config = session->internals.ech.config;
-			const ech_hpke_suite_t *hpke_suite =
-				session->internals.ech.hpke_suite;
+		} else if (session->internals.ech.gen_ext == ECH_OUTER) {
+			_gnutls_debug_log(
+				"ECH: using config [confid_id: %d] [public_name: %s]\n",
+				config->config_id, config->public_name);
+			_gnutls_debug_log(
+				"ECH: using cipher suite [kem_id: %d][kdf_id: %d][aead_id: %d]\n",
+				config->kem_id, hpke_suite->kdf_id,
+				hpke_suite->aead_id);
 
-			if (config && hpke_suite &&
-			    !session->internals.ech.greased) {
-				// Real ECH
-
-				_gnutls_debug_log(
-					"ECH: using config [confid_id: %d] [public_name: %s]\n",
-					config->config_id, config->public_name);
-				_gnutls_debug_log(
-					"ECH: using cipher suite [kem_id: %d][kdf_id: %d][aead_id: %d]\n",
-					config->kem_id, hpke_suite->kdf_id,
-					hpke_suite->aead_id);
-
-				ret = send_client_real_ext(session, extdata,
-							   config, hpke_suite,
-							   priv);
-				if (ret < 0) {
-					gnutls_assert();
-					goto cleanup;
-				}
-				return 0;
-			}
-			// Grease ECH
-			ret = send_client_grease_ext(session, extdata, priv);
+			ret = send_client_real_ext(session, extdata, config,
+						   hpke_suite, priv);
 			if (ret < 0) {
 				gnutls_assert();
 				goto cleanup;
 			}
+			return 0;
 		}
 	} else {
 		/* SERVER */

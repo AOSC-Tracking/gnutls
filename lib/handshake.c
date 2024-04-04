@@ -1868,6 +1868,12 @@ int _gnutls_recv_handshake(gnutls_session_t session,
 					goto cleanup;
 				}
 			} else {
+				/* TODO: ALERT NOT IN PLACE */
+				/* ret = gnutls_alert_send(session, 1, GNUTLS_A_ECH_REQUIRED); */
+				/* if(ret < 0){ */
+				/* 	gnutls_assert(); */
+				/* 	goto cleanup; */
+				/* } */
 				/*TODO: check if, set the server to ech public name */
 				/* const char *name = session->internals.ech */
 				/* 			   .config->public_name; */
@@ -2606,8 +2612,8 @@ static int send_client_hello(gnutls_session_t session, int again)
 				    (max_ver->id >= GNUTLS_DTLS_VERSION_MIN))
 					session->internals.ech.greased = true;
 
-				/* IMP: change it to ECH_GEN_OUTER to generate outer exts */
-				session->internals.ech.gen_ext = ECH_GEN_OUTER;
+				/* IMP: change it to ECH_OUTER to generate outer exts */
+				session->internals.ech.gen_ext = ECH_OUTER;
 			}
 #endif
 

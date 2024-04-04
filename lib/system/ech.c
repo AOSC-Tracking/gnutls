@@ -19,92 +19,101 @@
  *
  */
 
+#include "datum.h"
 #include <ext/ech.h>
 #include <gnutls_int.h>
 #include <gnutls/gnutls.h>
 #include <ext/ech_utils.h>
-/**
- * gnutls_ech_config_list_init:
- * @configs: pointer to gnutls_ech_config_list_t
- *
- * returns: 0 on sucess
- * this function intialize the configs 
- **/
-int gnutls_ech_config_list_init(gnutls_ech_config_list_t *configs)
-{
-	if (!configs)
-		return -1;
-
-	*configs =
-		(ech_config_list_t *)gnutls_malloc(sizeof(ech_config_list_t));
-	if (!*configs) {
-		return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
-	}
-	(*configs)->arr = (ech_config_t **)gnutls_calloc(
-		ECH_MAX_CONFIGS, sizeof(ech_config_t *));
-	if (!(*configs)->arr) {
-		gnutls_free(*configs);
-		return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
-	}
-	return 0;
-}
+#include <stdint.h>
+#include <string.h>
 
 /**
- * gnutls_ech_config_list_parse:
- * @configs: pointer to deserialized list of ech config
- * @raw_data: serialized list of ech config
+ * gnutls_ech_enable:
+ * @session: is a #gnutls_session_t type
+ * @enable: enables ech if 1, else disables
  *
- * returns: number of successfully deserialized valid ech configs
 **/
-int gnutls_ech_config_list_parse(gnutls_ech_config_list_t configs,
-				 const gnutls_datum_t *raw_data)
+void gnutls_ech_enable(gnutls_session_t session, unsigned enable)
 {
-	int ret = 0;
-	ret = _gnutls_ech_unmarshal_config_list(configs, raw_data);
-	return ret;
+	session->internals.ech_enabled = enable == 1 ? true : false;
 }
 
 /**
- * gnutls_session_set_ech_config:
- * @session: gnutls_session_t type of
- * @configs: pointer to deserialized list of ech config
+ * gnutls_ech_set1_config:
+ * @session: gnutls_session_t type
+ * @raw_configs: serialized data of ech configs
+ * @public_name: Null terminated string, front-facing server's public name
  *
- * returns: 0 if success
- * This function selects a valid ech config and cipher suite and keep it in 
+ * returns: 0 if success, <0 on error
+ * This function selects a valid ech config and cipher suite, and set it for
  * session
  **/
-int gnutls_session_set_ech_config(gnutls_session_t session,
-				  const gnutls_ech_config_list_t configs)
+int gnutls_ech_set1_config(gnutls_session_t session,
+			   const gnutls_datum_t *raw_configs, char *public_name)
 {
 	int ret = 0;
+	ech_config_t *config_list[ECH_MAX_CONFIGS];
+	size_t configs_count = 0;
+
 	ech_hpke_suite_t *selected_hpke_suite = NULL;
 	ech_config_t *selected_config = NULL;
 	ech_config_t *conf = NULL;
+	gnutls_datum_t *name = NULL;
+	size_t i = 0;
 
-	/* this will help to indicates a empty config in case no valid config selected */
-	session->internals.ech.config = NULL;
+	session->internals.ech.greased = true;
 
-	/* select both ech config and hpke_suite */
-	ret = _gnutls_ech_select_config(configs, &selected_config,
-					&selected_hpke_suite);
+	/* copy front facing server public_name to session internals */
+	name = &session->internals.ech.public_name;
+	if (public_name) {
+		ret = _gnutls_set_strdatum(name, public_name,
+					   strlen(public_name));
+		if (ret < 0) {
+			gnutls_assert();
+			goto cleanup;
+		}
+	}
+
+	if (!raw_configs->data)
+		return 0;
+
+	configs_count =
+		_gnutls_ech_unmarshal_config_list(config_list, raw_configs);
+	if (configs_count == 0) {
+		_gnutls_debug_log(
+			"ECH: No valid configs, proceeding with grease ECH\n");
+		return ret;
+	}
+
+	ret = _gnutls_ech_select_config(config_list, configs_count,
+					&selected_config, &selected_hpke_suite);
 	if (!ret) {
 		_gnutls_debug_log(
 			"ECH: No valid configs, proceeding with grease ECH\n");
-		return 0;
+
+		/* Try to get the public_name from unsupported configs for use of
+		   GREASE ECH in case it doesn't have any */
+		if (config_list[0]->public_name && !public_name) {
+			ret = _gnutls_set_strdatum(
+				name, config_list[0]->public_name,
+				strlen(config_list[0]->public_name));
+			if (ret < 0) {
+				gnutls_assert();
+				goto cleanup;
+			}
+		}
+
+		goto exit;
 	}
 
-	/* in case if we select cipher suite explicitly */
+	/* in case if we wish select cipher suite explicitly */
 	/* 	ret = _gnutls_ech_select_hpke_suite(selected_config, hpke_suite); */
 	/* 	if (!ret) { */
 	/* 		return 0; */
 	/* 	} */
 
-	if (!selected_config || !selected_hpke_suite) {
-		return 0;
-	}
-
 	/* copy the selected config in session */
-	conf = (ech_config_t *)gnutls_malloc(sizeof(ech_config_t));
+	conf = (ech_config_t *)gnutls_calloc(1, sizeof(ech_config_t));
 	if (!conf)
 		return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
 	conf->raw_len = selected_config->raw_len;
@@ -132,62 +141,39 @@ int gnutls_session_set_ech_config(gnutls_session_t session,
 	session->internals.ech.config = conf;
 
 	/* copy selected hpke ciphersuite in session */
-	ALLOCCPY(session->internals.ech.hpke_suite, selected_hpke_suite,
-		 sizeof(ech_hpke_suite_t), ech_hpke_suite_t);
+	ALLOCCPY(session->internals.ech.hpke_suite, selected_hpke_suite, 1,
+		 ech_hpke_suite_t);
 
+	/* copy public_name from selected config */
+	if (!public_name) {
+		ret = _gnutls_set_strdatum(name, conf->public_name,
+					   strlen(conf->public_name));
+		if (ret < 0) {
+			gnutls_assert();
+			goto cleanup;
+		}
+	}
 	/* valid config selected, disable grease ech */
 	session->internals.ech.greased = false;
-
-	return ret;
+	goto exit;
 
 cleanup:
-	gnutls_free(conf->raw);
-	gnutls_free(conf->pk);
-	gnutls_free(conf->public_name);
-	gnutls_free(conf->hpke_suites);
-	gnutls_free(conf->exts);
-	gnutls_free(conf);
+	_gnutls_ech_deinit_config(conf);
+
+exit:
+	for (i = 0; i < configs_count; i++) {
+		_gnutls_ech_deinit_config(config_list[i]);
+	}
 	return ret;
 }
 
-/**
- * gnutls_ech_configs_deinit:
- * @configs: pointer to deserialized list of ech config
- *
- * This function deallocates all allocated memory for configs
- **/
-void gnutls_ech_config_list_deinit(gnutls_ech_config_list_t configs)
+void gnutls_ech_get_status(gnutls_session_t session, ech_status_t *status)
 {
-	for (size_t i = 0; i < configs->len; i++) {
-		gnutls_free(configs->arr[i]->raw);
-		gnutls_free(configs->arr[i]->pk);
-		gnutls_free(configs->arr[i]->public_name);
-		gnutls_free(configs->arr[i]->hpke_suites);
-		gnutls_free(configs->arr[i]->exts);
-		gnutls_free(configs->arr[i]);
-	}
-	gnutls_free(configs);
-}
-
-/**
- * gnutls_ech_enable:
- * @session: is a #gnutls_session_t type
- * @type: not used
- *
-**/
-void gnutls_ech_enable(gnutls_session_t session, unsigned int type)
-{
-	session->internals.ech_enabled = true;
-}
-
-/**
- * gnutls_ech_disable:
- * @session: is a #gnutls_session_t type
- *
-**/
-void gnutls_ech_disable(gnutls_session_t session)
-{
-	session->internals.ech_enabled = false;
+	status->ech_enabled = session->internals.ech_enabled;
+	status->greased = session->internals.ech.greased;
+	status->retry_configs = &session->internals.ech.retry_configs;
+	status->ech_accepted = session->internals.ech.accepted;
+	status->public_name = session->internals.ech.public_name.data;
 }
 
 /**
@@ -206,7 +192,7 @@ int gnutls_ech_load_key_configs(gnutls_session_t session,
 	key_config_list = session->internals.ech.key_config_list;
 	ret = _gnutls_ech_unmarshal_key_configs(raw_data, key_config_list);
 	if (ret <= 0) {
-		/* TODO: no valid key_configs, disable ech*/
+		/* no valid key_configs, disable ech*/
 		_gnutls_debug_log("Server disabling ECH\n");
 		session->internals.ech_enabled = false;
 	}

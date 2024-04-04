@@ -600,7 +600,7 @@ typedef enum {
  * @GNUTLS_A_CERTIFICATE_REQUIRED: Certificate is required.
  * @GNUTLS_A_NO_APPLICATION_PROTOCOL: The ALPN protocol requested is
  *   not supported by the peer.
- *
+ * @GNUTLS_A_ECH_REQUIRED: ECH extension sent but rejected by server.
  * Enumeration of different TLS alerts.
  */
 typedef enum {
@@ -636,6 +636,7 @@ typedef enum {
 	GNUTLS_A_UNKNOWN_PSK_IDENTITY = 115,
 	GNUTLS_A_CERTIFICATE_REQUIRED = 116,
 	GNUTLS_A_NO_APPLICATION_PROTOCOL = 120,
+	GNUTLS_A_ECH_REQUIRED = 121,
 	GNUTLS_A_MAX = GNUTLS_A_NO_APPLICATION_PROTOCOL
 } gnutls_alert_description_t;
 
@@ -3311,17 +3312,20 @@ gnutls_transport_ktls_enable_flags_t
 gnutls_transport_is_ktls_enabled(gnutls_session_t session);
 
 /* ECH stuff */
-typedef struct ech_config_list_st *gnutls_ech_config_list_t;
+/* TODO: may use enum or define for status flags */
+typedef struct {
+	unsigned ech_enabled;
+	unsigned greased;
+	unsigned ech_accepted;
+	const gnutls_datum_t *retry_configs;
+	const unsigned char* public_name;
+} ech_status_t;
 
-int gnutls_ech_config_list_init(gnutls_ech_config_list_t *configs);
-int gnutls_ech_config_list_parse(gnutls_ech_config_list_t configs,
-				 const gnutls_datum_t *raw_data);
-int gnutls_session_set_ech_config(gnutls_session_t session,
-				  const gnutls_ech_config_list_t configs);
-void gnutls_ech_config_list_deinit(gnutls_ech_config_list_t configs);
-
-void gnutls_ech_enable(gnutls_session_t session, unsigned int type);
-void gnutls_ech_disable(gnutls_session_t session);
+void gnutls_ech_enable(gnutls_session_t session, unsigned enable);
+int gnutls_ech_set1_config(gnutls_session_t session,
+			   const gnutls_datum_t *raw_configs,
+			   char *public_name);
+void gnutls_ech_get_status(gnutls_session_t session, ech_status_t *status);
 
 int gnutls_ech_load_key_configs(gnutls_session_t session,
 				const gnutls_datum_t *raw_data);

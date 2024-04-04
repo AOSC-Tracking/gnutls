@@ -145,14 +145,9 @@ static int _gnutls_server_name_send_params(gnutls_session_t session,
 	gnutls_datum_t name;
 
 #ifdef ENABLE_ECH
-	/* If client is greased (don't have valid configs) using real SNI */
-	/* TODO: Determine a client-facing server name for SNI in case of GREASE*/
-	if (!IS_SERVER(session) && IS_ECH && !session->internals.ech.greased &&
-	    (session->internals.ech.gen_ext == ECH_GEN_OUTER)) {
-		name.data = (unsigned char *)
-				    session->internals.ech.config->public_name;
-		name.size = strlen((const char *)name.data);
-
+	if (!IS_SERVER(session) && IS_ECH &&
+	    (session->internals.ech.gen_ext == ECH_OUTER)) {
+		name = session->internals.ech.public_name;
 	} else
 #endif
 	{

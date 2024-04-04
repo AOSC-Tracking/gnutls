@@ -731,9 +731,12 @@ int gnutls_init(gnutls_session_t *session, unsigned int flags)
 	(*session)->internals.ech_enabled = false;
 #ifdef ENABLE_ECH
 	/* TODO: Review */
+	(*session)->internals.ech.retry_configs.data = NULL;
 	(*session)->internals.ech.shared_secret = NULL;
 	(*session)->internals.ech.config = NULL;
 	(*session)->internals.ech.hpke_suite = NULL;
+	(*session)->internals.ech.public_name.data = NULL;
+	(*session)->internals.ech.public_name.size = 0;
 
 	(*session)->internals.ech.accepted = false;
 	if (!IS_SERVER((*session))) {
@@ -854,6 +857,9 @@ void gnutls_deinit(gnutls_session_t session)
 #ifdef ENABLE_ECH
 	gnutls_free(session->internals.ech.shared_secret);
 	gnutls_free(session->internals.ech.hpke_suite);
+	_gnutls_free_datum(&session->internals.ech.public_name);
+	_gnutls_free_datum(&session->internals.ech.retry_configs);
+
 	if (!IS_SERVER(session) && session->internals.ech.config) {
 		_gnutls_ech_deinit_config(session->internals.ech.config);
 	}

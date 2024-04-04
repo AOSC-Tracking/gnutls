@@ -33,7 +33,7 @@
 					GNUTLS_E_MEMORY_ERROR);          \
 				goto cleanup;                            \
 			}                                                \
-			memcpy(DEST, SRC, LEN);                          \
+			memcpy(DEST, SRC, LEN * sizeof(TYPE));           \
 		}                                                        \
 	} while (0)
 
@@ -46,10 +46,10 @@ int _gnutls_ech_unmarshal_config(const uint8_t *raw_config, size_t total_len,
 				 ech_config_t **config_ptr);
 int _gnutls_ech_marshal_config(const ech_config_t *config,
 			       gnutls_buffer_t result);
-int _gnutls_ech_unmarshal_config_list(ech_config_list_t *configs_l,
-				      const gnutls_datum_t *raw_data);
+size_t _gnutls_ech_unmarshal_config_list(ech_config_t **configs_l,
+					 const gnutls_datum_t *raw_data);
 
-int _gnutls_ech_select_config(ech_config_list_t *configs_l,
+int _gnutls_ech_select_config(ech_config_t **configs_l, size_t len,
 			      ech_config_t **config,
 			      ech_hpke_suite_t **hpke_suite);
 

@@ -1444,12 +1444,9 @@ GNUTLS_3_8_4
 GNUTLS_3_9_1
 {
  global:
-	gnutls_ech_config_list_init;
-	gnutls_ech_config_list_parse;
-	gnutls_session_set_ech_config;
-	gnutls_ech_config_list_deinit;
 	gnutls_ech_enable;
-	gnutls_ech_disable;
+	gnutls_ech_set1_config;
+	gnutls_ech_get_status;
 	gnutls_ech_load_key_configs;
  local:
 	*;
