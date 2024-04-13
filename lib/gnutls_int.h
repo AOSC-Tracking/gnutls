@@ -1687,10 +1687,9 @@ typedef struct {
 		uint8_t outer_exts_len;
 
 		/* server */
-		struct ech_key_config_st *key_config_list[ECH_MAX_CONFIGS];
+		struct ech_server_vault_st *vault;
 
-		/* TODO: find a way to not store these in session */
-		gnutls_datum_t encoded_client_hello_inner;
+		gnutls_datum_t *encoded_client_hello_inner;
 		gnutls_buffer_st client_hello_inner;
 	} ech;
 

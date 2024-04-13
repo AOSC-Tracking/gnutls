@@ -1649,7 +1649,7 @@ static int handshake_hash_add_recvd(gnutls_session_t session,
 
 #ifdef ENABLE_ECH
 /* ECH: this function update the handhshake data buffer with CHInner */
-inline static void ech_update_hsk_data(gnutls_session_t session,
+static void ech_update_hsk_data(gnutls_session_t session,
 				       handshake_buffer_st *hsk)
 {
 	/* clear previous hsk.data buffer */
@@ -1659,6 +1659,7 @@ inline static void ech_update_hsk_data(gnutls_session_t session,
 	hsk->length = hsk->data.length;
 
 	_gnutls_write_uint24(hsk->data.length, hsk->header + 1);
+	/* Avoid double free */
 	_gnutls_buffer_init(&session->internals.ech.client_hello_inner);
 }
 

@@ -1447,7 +1447,9 @@ GNUTLS_3_9_1
 	gnutls_ech_enable;
 	gnutls_ech_set1_config;
 	gnutls_ech_get_status;
-	gnutls_ech_load_key_configs;
+	gnutls_ech_add1_key;
+	gnutls_ech_init_keys_vault;
+	gnutls_ech_deinit_keys_vault;
  local:
 	*;
 } GNUTLS_3_8_4;

@@ -54,19 +54,25 @@ typedef struct ech_config_st {
 	uint8_t *exts;
 } ech_config_t;
 
-/* TODO: Remove this */
-/* typedef struct ech_config_list_st { */
-/* 	ech_config_t **arr; */
-/* 	size_t len; /1* number of different ech config *1/ */
-/* } ech_config_list_t; */
-
 /* front facing server key */
-typedef struct ech_key_config_st {
+typedef struct ech_key_st {
 	size_t sk_len;
 	uint8_t *sk;
-
 	ech_config_t *config;
-} ech_key_config_t;
+} ech_key_t;
+
+/* server key storage */
+typedef struct ech_server_vault_st {
+	size_t size;
+	struct {
+		uint8_t len;
+		uint8_t config_ids[ECH_MAX_CONFIGS];
+	} retry_configs;
+	struct {
+		ech_key_t **keys;
+		size_t count;
+	} locker[ECH_MAX_CONFIGS];
+} ech_keys_vault_t;
 
 typedef enum {
 	OUTER = 0,

@@ -572,9 +572,9 @@ gnutls_session_t initialize_session(int dtls)
 					OPT_ARG(ECH_KEY_CONFIGS_FILE),
 					gnutls_strerror(ret));
 			} else {
-				gnutls_ech_enable(session, 0);
-				ret = gnutls_ech_load_key_configs(session,
-								  &data);
+				gnutls_ech_enable(session, 1);
+				ret = gnutls_ech_add1_key(session,
+								  &data, 1);
 			}
 		}
 	}

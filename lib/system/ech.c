@@ -167,6 +167,12 @@ exit:
 	return ret;
 }
 
+/**
+* gnutls_ech_get_status:
+* @session: a gnutls_sesion_t type
+* @status: pointer to ech_status_t, ech connection status
+*
+**/
 void gnutls_ech_get_status(gnutls_session_t session, ech_status_t *status)
 {
 	status->ech_enabled = session->internals.ech_enabled;
@@ -177,24 +183,141 @@ void gnutls_ech_get_status(gnutls_session_t session, ech_status_t *status)
 }
 
 /**
- * gnutls_ech_load_key_configs:
- * @session: gnutls_session_t type
- * @raw_data: serialized key configs data
- *
- * This function deserialize key and associated configs, and puts it in session
+* gnutls_ech_init_keys_vault:
+* @session: a gnutls_sesson_t type
+*
+* returns: 0 on success, < 0 on error
 **/
-int gnutls_ech_load_key_configs(gnutls_session_t session,
-				const gnutls_datum_t *raw_data)
+int gnutls_ech_init_keys_vault(gnutls_session_t session)
 {
 	int ret = 0;
-	ech_key_config_t **key_config_list;
+	ech_keys_vault_t *vault;
 
-	key_config_list = session->internals.ech.key_config_list;
-	ret = _gnutls_ech_unmarshal_key_configs(raw_data, key_config_list);
+	vault = (ech_keys_vault_t *)gnutls_malloc(sizeof(ech_keys_vault_t));
+	if (!vault)
+		return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
+	vault->size = 0;
+	
+	for (size_t i = 0; i < ECH_MAX_CONFIGS; i++) {
+		vault->locker[i].count = 0;
+		vault->locker[i].keys = NULL;
+	}
+
+	vault->retry_configs.len = 0;
+	session->internals.ech.vault = vault;
+	return ret;
+}
+
+/**
+ * gnutls_ech_add1_key:
+ * @session: gnutls_session_t type
+ * @raw_data: serialized key configs data
+ * @is_retry_configs: if true, adds config to send back to client for retry
+ *
+ * returns: 0 on success, < 0 on error
+ * This function deserilize the raw_data and store the key and associated
+ * config in vault.
+**/
+int gnutls_ech_add1_key(gnutls_session_t session,
+			const gnutls_datum_t *raw_data,
+			unsigned is_retry_configs)
+{
+	int ret = 0;
+	ech_key_t *key = NULL;
+	ech_keys_vault_t *vault = NULL;
+	size_t index = 0;
+
+	vault = session->internals.ech.vault;
+
+	ret = _gnutls_ech_unmarshal_key(raw_data, &key);
 	if (ret <= 0) {
 		/* no valid key_configs, disable ech*/
 		_gnutls_debug_log("Server disabling ECH\n");
 		session->internals.ech_enabled = false;
 	}
+
+	index = key->config->config_id % ECH_MAX_CONFIGS;
+
+	vault->locker[index].keys = _gnutls_reallocarray_fast(
+		vault->locker[index].keys, vault->locker[index].count + 1,
+		sizeof(ech_key_t *));
+	if (!vault->locker[index].keys) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
+	/* TODO: use of linked list */
+	vault->locker[index].keys[vault->locker[index].count] = key;
+	vault->locker[index].count++;
+
+	vault->size++;
+
+	/* retry configs aren't frequently accesed as inidividual except while
+	   deletion */
+	if (is_retry_configs == 1) {
+		vault->retry_configs.config_ids[vault->retry_configs.len++] =
+			key->config->config_id;
+	}
+
 	return ret;
+cleanup:
+	_gnutls_ech_deinit_config(key->config);
+	gnutls_free(key->sk);
+	gnutls_free(key);
+	return ret;
+}
+
+/*
+void gnutls_ech_delete1_key(gnutls_session_t session, uint8_t config_id) {
+	int ret = 0;
+	size_t index, len;
+	ech_keys_vault_t *vault;
+
+		ech_key_t *key;
+
+
+	vault =  session->internals.ech.vault;	
+	index = config_id % ECH_MAX_CONFIGS;
+
+	len = vault->locker[index].count;
+	for(size_t i=0; i< len; i++){
+		key = vault->locker[index].keys[i];
+		if(!key){
+			return;
+		}
+
+		if(key->config->config_id == config_id){
+			vault->locker[index].keys[i] = vault->locker[index].keys[len-1];
+			vault->locker[index].keys[len-1] =  NULL;
+	
+			_gnutls_ech_deinit_config(key->config);
+			gnutls_free(key->sk);
+			gnutls_free(key);
+		}
+
+	}
+	return;
+}
+*/
+
+/**
+* gnutls_ech_deinit_keys_vault:
+* @session: a gnutls_session_t type
+**/
+void gnutls_ech_deinit_keys_vault(gnutls_session_t session)
+{
+	ech_keys_vault_t *vault;
+	ech_key_t **keys;
+	vault = session->internals.ech.vault;
+
+	for (size_t i = 0; i < vault->size; i++) {
+		keys = vault->locker[i].keys;
+		for (size_t j = 0; j < vault->locker[i].count; j++) {
+			_gnutls_ech_deinit_config(keys[i]->config);
+			gnutls_free(keys[j]->sk);
+			gnutls_free(keys[j]);
+		}
+	}
+
+	return;
 }

@@ -418,123 +418,165 @@ int _gnutls_ech_select_config(ech_config_t **configs_l, size_t len,
 }
 
 /* return number of parsed key configs */
-int _gnutls_ech_unmarshal_key_configs(const gnutls_datum_t *raw_data,
-				      ech_key_config_t **key_config_list)
+int _gnutls_ech_unmarshal_key(const gnutls_datum_t *raw_data,
+			      ech_key_t **key_ptr)
 {
 	int ret = 0;
+	ech_config_t *config = NULL;
+	const uint8_t *p = NULL;
+	size_t data_len;
+	ech_key_t *key_config = NULL;
+
 	if (!raw_data->data || !raw_data->size)
 		return ret;
 
-	int j = 0;
-	const uint8_t *p = raw_data->data;
-	size_t data_len = raw_data->size;
+	p = raw_data->data;
+	data_len = raw_data->size;
 
-	while (data_len > 0 && j < ECH_MAX_CONFIGS) {
-		int parsed_len;
-		ech_key_config_t *key_config;
-		ech_config_t *config = NULL;
+	DECR_LENGTH_RET(data_len, 2, -1);
 
-		DECR_LENGTH_COM(data_len, 2, break);
+	*key_ptr = (ech_key_t *)gnutls_malloc(sizeof(ech_key_t));
+	if (!*key_ptr)
+		return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
 
-		key_config = (ech_key_config_t *)gnutls_malloc(
-			sizeof(ech_key_config_t));
-		if (!key_config)
-			return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
+	key_config = *key_ptr;
+	key_config->sk_len = _gnutls_read_uint16(p);
+	p += 2;
 
-		key_config->sk_len = _gnutls_read_uint16(p);
-		p += 2;
+	DECR_LENGTH_COM(data_len, key_config->sk_len, goto cleanup);
+	ALLOCCPY(key_config->sk, p, key_config->sk_len, uint8_t);
+	p += key_config->sk_len;
 
-		DECR_LENGTH_COM(data_len, key_config->sk_len, goto cleanup);
-		ALLOCCPY(key_config->sk, p, key_config->sk_len, uint8_t);
-		p += key_config->sk_len;
+	DECR_LENGTH_COM(data_len, 2, goto cleanup);
+	size_t config_len = _gnutls_read_uint16(p);
+	p += 2;
 
-		DECR_LENGTH_COM(data_len, 2, goto cleanup);
-		size_t config_len = _gnutls_read_uint16(p);
-		p += 2;
-
-		parsed_len =
-			_gnutls_ech_unmarshal_config(p, config_len, &config);
-		if (parsed_len < 0) {
-			goto cleanup;
-		} else {
-			p += parsed_len;
-			data_len -= parsed_len;
-			if (config) {
-				key_config->config = config;
-				key_config_list[j++] = key_config;
-			} else {
-				/* REVIEW: config is not valid, skip */
-				gnutls_assert();
-				gnutls_free(key_config->sk);
-				gnutls_free(key_config);
-			}
-		}
-		continue;
-
-	cleanup:
-		gnutls_free(key_config->sk);
-		gnutls_free(key_config);
-		break;
+	DECR_LENGTH_COM(data_len, config_len, goto cleanup);
+	ret = _gnutls_ech_unmarshal_config(p, config_len, &config);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
 	}
+	key_config->config = config;
+
 	/* REVIEW: marks end of config keys */
-	key_config_list[j] = NULL;
-	_gnutls_buffers_log("Successfully parsed ECH key configs: %d\n", j);
-	return j;
+	_gnutls_debug_log("Successfully parsed a new ECH key configs\n");
+	return ret;
+
+cleanup:
+	gnutls_free(key_config->sk);
+	gnutls_free(key_config);
+	return ret < 0 ? ret : -1;
 }
 
 /* TODO: check if this needs to store in session */
 
-/* return number of matched configs */
-int _gnutls_ech_match_config_id(gnutls_session_t session, uint16_t config_id,
-				uint16_t *matched_configs)
+static int match_config_id(gnutls_session_t session, uint16_t config_id,
+			   ech_key_t **key_config)
 {
-	size_t k = 0;
-	ech_key_config_t **key_configs = session->internals.ech.key_config_list;
+	ech_key_t **key_configs = NULL;
+	size_t len = 0, index;
 
-	for (int i = 0; i < ECH_MAX_CONFIGS; i++) {
-		if (!key_configs[i])
+	index = config_id % ECH_MAX_CONFIGS;
+	key_configs = session->internals.ech.vault->locker[index].keys;
+	len = session->internals.ech.vault->locker[index].count;
+
+	for (size_t i = 0; i < len; i++) {
+		if (key_configs[i] == NULL)
 			break;
 
 		if (key_configs[i]->config->config_id == config_id) {
-			matched_configs[k++] = i;
+			*key_config = key_configs[i];
+			return 0;
 		}
 	}
-	return k;
+	return -1;
 }
 
 /* return index for matched_config in matched_configs array */
-int _gnutls_ech_match_suite(gnutls_session_t session, uint16_t *matched_configs,
-			    size_t matched_configs_len, ech_hpke_suite_t suite)
+static int match_suite(gnutls_session_t session, ech_key_t *key_config,
+		       ech_hpke_suite_t *suite)
+
 {
-	ech_key_config_t **key_configs = session->internals.ech.key_config_list;
-	/* TODO: may be optimize this searching */
-	for (size_t i = 0; i < matched_configs_len; i++) {
-		if (!key_configs[matched_configs[i]]) {
-			gnutls_assert_val(0);
+	size_t n = key_config->config->hpke_suites_len;
+	for (size_t j = 0; j < n; j++) {
+		ech_hpke_suite_t hpke_suite =
+			key_config->config->hpke_suites[j];
+		if (hpke_suite.aead_id == suite->aead_id &&
+		    hpke_suite.kdf_id == suite->kdf_id) {
+			return 0;
 		}
-		int k = matched_configs[i];
+	}
+	return -1;
+}
 
-		/* TODO: do i need to check if this suite even supported by server,
-		   and not to rely on config keys data */
+int _gnutls_ech_find_key(gnutls_session_t session, uint8_t config_id,
+			 ech_hpke_suite_t *suite, ech_key_t **key_config)
+{
+	int ret = 0;
 
-		for (size_t j = 0; j < key_configs[k]->config->hpke_suites_len;
-		     j++) {
-			ech_hpke_suite_t hpke_suite =
-				key_configs[k]->config->hpke_suites[j];
-			if (hpke_suite.aead_id == suite.aead_id &&
-			    hpke_suite.kdf_id == suite.kdf_id) {
-				return k;
+	ret = match_config_id(session, config_id, key_config);
+	if (ret < 0)
+		return ret;
+
+	ret = match_suite(session, *key_config, suite);
+	if (ret < 0)
+		return ret;
+
+	return 0;
+}
+
+int _gnutls_ech_get_marshal_retry_configs(gnutls_session_t session,
+					  gnutls_buffer_t buf)
+{
+	int ret = 0;
+	size_t size = 0, index, count;
+	uint8_t *config_ids = NULL;
+	ech_keys_vault_t *vault = NULL;
+	ech_key_t **keys = NULL;
+	_gnutls_buffer_init(buf);
+
+	vault = session->internals.ech.vault;
+	config_ids = vault->retry_configs.config_ids;
+
+	ret = _gnutls_buffer_append_prefix(buf, 16, 0);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	for (size_t i = 0; i < vault->retry_configs.len; i++) {
+		index = config_ids[i] % ECH_MAX_CONFIGS;
+		keys = vault->locker[index].keys;
+		count = vault->locker[index].count;
+
+		/* assuming distinct config_id */
+		for (size_t j = 0; j < count; j++) {
+			if (keys[j]->config->config_id == config_ids[i]) {
+				size = keys[j]->config->raw_len;
+				ret = _gnutls_buffer_append_data(
+					buf, keys[j]->config->raw, size);
+				if (ret < 0) {
+					return gnutls_assert_val(ret);
+				}
+				break;
 			}
 		}
 	}
-	return 0;
+
+	if(buf->length < 3) {
+		/* no retry configs, inconsistency with configs and config_id */
+		gnutls_assert();
+		return -1;
+	}
+	
+	_gnutls_write_uint16(buf->length-2, buf->data);
+	return ret;
 }
 
 int _gnutls_ech_decrypt_payload(gnutls_session_t session, gnutls_datum_t *outer,
 				uint8_t *enc, size_t enc_len,
-				ech_hpke_suite_t suite,
-				ech_key_config_t *key_config, uint8_t *ct,
-				size_t ct_len, uint8_t **pt, size_t *pt_len)
+				ech_hpke_suite_t suite, ech_key_t *key_config,
+				uint8_t *ct, size_t ct_len, uint8_t **pt,
+				size_t *pt_len)
 {
 	int ret = 0;
 	uint8_t *shared_secret = NULL, *exporter_secret = NULL;

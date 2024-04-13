@@ -103,40 +103,31 @@ cleanup:
 static int server_decode_payload(gnutls_session_t session, ech_ext_st *priv,
 				 gnutls_datum_t *encoded_inner)
 {
-	int ret, index;
-	uint16_t matched_configs[ECH_MAX_CONFIGS];
-	size_t matched_configs_len = 0;
-
-	uint8_t *pt;
+	int ret = 0;
+	uint8_t *pt = NULL;
 	size_t pt_len;
 	gnutls_datum_t outer_aad;
-	ech_key_config_t *key_config;
+	ech_key_t *key_config = NULL;
 
-	matched_configs_len = _gnutls_ech_match_config_id(
-		session, priv->config_id, matched_configs);
+	/* Assuming distinct config_id */
+	ret = _gnutls_ech_find_key(session, priv->config_id, &priv->hpke_suite,
+				   &key_config);
 
-	/* TODO: mess with candidate configs */
-	if (!matched_configs_len) {
-		_gnutls_debug_log("ECH: mismatched config_id(%d)\n",
-				  priv->config_id);
+	if (ret < 0) {
+		_gnutls_debug_log(
+			"ECH: Matching config not found (config_id: %d)\n",
+			priv->config_id);
 		return gnutls_assert_val(-1);
 	}
 
-	index = _gnutls_ech_match_suite(session, matched_configs,
-					matched_configs_len, priv->hpke_suite);
-	key_config = session->internals.ech.key_config_list[index];
+	/*TODO: Add trial decryption */
 
-	if (!key_config) {
-		_gnutls_debug_log("ECH: could not find valid config\n");
-		return gnutls_assert_val(-1);
-	}
-
-	/*TODO: Allow trial decryption */
+	/* Construct ClientHelloOuterAAD */
 	ret = _gnutls_ext_get_full_client_hello(session, &outer_aad);
 	if (!ret)
 		return gnutls_assert_val(-1);
 
-	/* skip first 4bytes HANDSHAKE_HEADER_SIZE */
+	/* skip first 4bytes of HANDSHAKE HEADER */
 	outer_aad.data = &outer_aad.data[4];
 	outer_aad.size -= 4;
 
@@ -149,11 +140,14 @@ static int server_decode_payload(gnutls_session_t session, ech_ext_st *priv,
 		gnutls_free(pt);
 		return gnutls_assert_val(-1);
 	}
+
 	encoded_inner->data = pt;
 	encoded_inner->size = pt_len;
 
+	/* TODO: May require to use better condition check */
+	/* If ech already accepted, it means receiving second ClientHello */
 	if (session->internals.ech.accepted) {
-		/* if it is second ClientHelloOuter */
+		/* Avoids double free */
 		priv->enc = NULL;
 		return 0;
 	}
@@ -179,16 +173,16 @@ static int server_decode_payload(gnutls_session_t session, ech_ext_st *priv,
 }
 
 /* verify HRR reply, second clientHelloOuter ech contents and update enc */
-static int verify_hrr_reply(gnutls_session_t session, ech_ext_st *priv)
+static int check_set_hrr(gnutls_session_t session, ech_ext_st *priv)
 {
 	ech_hpke_suite_t *hpke_suite;
 
+	/* Confirms if ECH was already accepted */
 	if (!session->internals.ech.accepted) {
 		return 0;
 	}
 
 	hpke_suite = session->internals.ech.hpke_suite;
-
 	if (priv->config_id != session->internals.ech.config_id ||
 	    memcmp(&priv->hpke_suite, hpke_suite, sizeof(ech_hpke_suite_t)) ||
 	    priv->enc_len != 0) {
@@ -231,26 +225,24 @@ static int _gnutls_ech_recv_params(gnutls_session_t session,
 		/* Adjust backend flag so that it will not create confusion for HRR */
 		if (priv.type == OUTER) {
 			gnutls_datum_t *encoded_inner;
+			encoded_inner = session->internals.ech
+						.encoded_client_hello_inner;
 
 			/* check if server got keys */
-			if (!session->internals.ech.key_config_list[0]) {
+			if (!session->internals.ech.vault->size) {
 				session->internals.ech_enabled = false;
 				return gnutls_assert_val(0);
 			}
 
-			ret = verify_hrr_reply(session, &priv);
+			ret = check_set_hrr(session, &priv);
 			if (ret < 0) {
 				gnutls_assert();
 				goto cleanup;
 			}
 
-			encoded_inner = &session->internals.ech
-						 .encoded_client_hello_inner;
-
 			ret = server_decode_payload(session, &priv,
 						    encoded_inner);
 			if (ret < 0) {
-				/* TODO: add trial decryption */
 				gnutls_assert();
 				_gnutls_debug_log("ECH: Decryption Failed\n");
 
@@ -1127,34 +1119,22 @@ static int _gnutls_ech_send_params(gnutls_session_t session,
 		/* SERVER */
 		if (session->internals.ech.greased) {
 			/* Failed to decrypt payload, send back retry configs */
-			/* TODO: how to get this retry config */
-			/*NOTE: Currently it sends only one retry config */
-
-			/* chosing one from server configs */
-			ech_config_t *retry_config;
-			gnutls_buffer_st res;
-
-			_gnutls_buffer_init(&res);
-			// TODO:
-			retry_config =
-				session->internals.ech.key_config_list[0]
-					->config;
-			if (retry_config) {
-				ret = _gnutls_ech_marshal_config(retry_config,
-								 &res);
+			if (session->internals.ech.vault->retry_configs.len) {
+				/* TODO: require more attention */
+				gnutls_buffer_st buf;
+				ret = _gnutls_ech_get_marshal_retry_configs(
+					session, &buf);
 				if (ret < 0) {
-					_gnutls_buffer_clear(&res);
+					_gnutls_buffer_clear(&buf);
 					return gnutls_assert_val(ret);
 				}
 
-				ret = _gnutls_buffer_append_data_prefix(
-					extdata, 16, res.data, res.length);
+				ret = _gnutls_buffer_append_data(
+					extdata, buf.data, buf.length);
+				_gnutls_buffer_clear(&buf);
 				if (ret < 0) {
-					_gnutls_buffer_clear(&res);
 					return gnutls_assert_val(ret);
 				}
-				_gnutls_buffer_clear(&res);
-				return 0;
 			}
 		} else {
 			/* TODO: if it's backend server, decryption succeeded */
@@ -1166,11 +1146,14 @@ static int _gnutls_ech_send_params(gnutls_session_t session,
 				memset(data, 0, 8);
 				ret = _gnutls_buffer_append_data(extdata, data,
 								 8);
+				if (ret < 0) {
+					return gnutls_assert_val(ret);
+				}
 			}
-			return 0;
+			return ret;
 		}
 	}
-	return 0;
+	return ret;
 
 cleanup:
 	gnutls_free(priv->payload);

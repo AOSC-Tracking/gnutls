@@ -749,6 +749,12 @@ int gnutls_init(gnutls_session_t *session, unsigned int flags)
 	} else {
 		(*session)->internals.ech.greased = false;
 		(*session)->internals.ech.backend = false;
+		
+		/* TODO: may be applicaton can call this api */
+		ret = gnutls_ech_init_keys_vault(*session);
+		if(ret < 0){
+			return gnutls_assert_val(ret);
+		}
 	}
 #endif
 
@@ -869,17 +875,10 @@ void gnutls_deinit(gnutls_session_t session)
 	}
 
 	/* deinit server ech key and corresponding ech configs */
-	for (i = 0; i < ECH_MAX_CONFIGS; i++) {
-		ech_key_config_t *ptr =
-			session->internals.ech.key_config_list[i];
-		if (!ptr)
-			break;
-		gnutls_free(ptr->sk);
-		_gnutls_ech_deinit_config(ptr->config);
-	}
+	/* TODO: may be application can do this */
+	gnutls_ech_deinit_keys_vault(session);
+
 	_gnutls_free_datum(&session->internals.ech.enc);
-	/* TODO: */
-	_gnutls_free_datum(&session->internals.ech.encoded_client_hello_inner);
 	_gnutls_buffer_clear(&session->internals.ech.client_hello_inner);
 #endif
 

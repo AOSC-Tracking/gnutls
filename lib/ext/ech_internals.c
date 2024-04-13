@@ -522,7 +522,8 @@ int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 	int ext_offset, ext_size;
 	const uint8_t *ext_ptr;
 	gnutls_buffer_st decoded_inner;
-	gnutls_datum_t *encoded_inner;
+	gnutls_datum_t encoded_inner;
+	session->internals.ech.encoded_client_hello_inner = &encoded_inner; 
 
 	_gnutls_buffer_init(&decoded_inner);
 
@@ -570,9 +571,8 @@ int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 		_gnutls_hello_ext_allow_reuse(session, GNUTLS_EXTENSION_ECH);
 
 	/* Process encodedClientHelloInner */
-	encoded_inner = &session->internals.ech.encoded_client_hello_inner;
-	ext_offset = find_ext_offset(session, encoded_inner->data,
-				     encoded_inner->size);
+	ext_offset = find_ext_offset(session, encoded_inner.data,
+				     encoded_inner.size);
 	if (ext_offset < 0) {
 		ret = gnutls_assert_val(ext_offset);
 		goto cleanup;
@@ -583,11 +583,14 @@ int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 	_gnutls_ext_set_extensions_offset(session, ext_offset);
 
 	/* decode encodedInner */
-	ret = get_decoded_inner(session, encoded_inner, &decoded_inner);
+	ret = get_decoded_inner(session, &encoded_inner, &decoded_inner);
 	if (ret < 0) {
 		gnutls_assert();
 		goto cleanup;
 	}
+
+	/* Avoid double free */
+	session->internals.ech.encoded_client_hello_inner = NULL;
 
 	/* offset for decodedInner */
 	ext_offset = _gnutls_ext_get_extensions_offset(session);
@@ -634,11 +637,12 @@ int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 	/* ECH_OUTER_EXTS should not be there after decompression */
 	_gnutls_hello_ext_save(session, GNUTLS_EXTENSION_ECH_OUTER_EXTS, 0);
 	/* FIX: */
-	_gnutls_hello_ext_save(session, GNUTLS_EXTENSION_ECH, 0);
-	return ret;
+	_gnutls_hello_ext_save(session, GNUTLS_EXTENSION_ECH, 0);	
+	goto exit;
 
 cleanup:
-	_gnutls_free_datum(encoded_inner);
 	_gnutls_buffer_clear(&decoded_inner);
+exit:
+	_gnutls_free_datum(&encoded_inner);
 	return ret;
 }
