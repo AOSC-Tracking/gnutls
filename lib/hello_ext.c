@@ -55,8 +55,8 @@
 #include "ext/record_size_limit.h"
 
 #ifdef ENABLE_ECH
-#include <ext/ech.h>
-#include <ext/ech_outer_exts.h>
+#include "ext/ech.h"
+#include "ext/ech_outer_exts.h"
 #endif
 
 #include "extv.h"
@@ -439,6 +439,7 @@ static int shuffle_exts(extensions_t *exts, size_t size)
 	return 0;
 }
 
+#ifdef ENABLE_ECH
 static int ech_gen_hello_extensions(gnutls_session_t session,
 				    gnutls_buffer_st *buf,
 				    hello_ext_ctx_st *ctx)
@@ -511,6 +512,7 @@ static int ech_gen_hello_extensions(gnutls_session_t session,
 	}
 	return ret;
 }
+#endif
 
 int _gnutls_gen_hello_extensions(gnutls_session_t session,
 				 gnutls_buffer_st *buf, gnutls_ext_flags_t msg,

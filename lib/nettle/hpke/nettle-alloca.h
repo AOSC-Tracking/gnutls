@@ -38,7 +38,7 @@
 #include <assert.h>
 
 #ifdef HAVE_CONFIG_H
-#include <config.h>
+#include "config.h"
 #endif
 
 /* Temporary allocation, for systems that don't support alloca. Note

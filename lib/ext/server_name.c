@@ -30,7 +30,7 @@
 #include "hello_ext_lib.h"
 
 #ifdef ENABLE_ECH
-#include <ext/ech.h>
+#include "ext/ech.h"
 #endif
 
 static int _gnutls_server_name_recv_params(gnutls_session_t session,

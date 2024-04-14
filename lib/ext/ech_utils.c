@@ -19,13 +19,8 @@
  *
  */
 
-#include "ech.h"
-#include "gnutls/gnutls.h"
-#include "gnutls_int.h"
-#include "str.h"
-#include <ext/ech_utils.h>
+#include "ext/ech_utils.h"
 #include "secrets.h"
-#include <stdint.h>
 
 const struct hpke_dhkem *_gnutls_ech_get_dhkem(const uint16_t dhkem)
 {
@@ -562,13 +557,13 @@ int _gnutls_ech_get_marshal_retry_configs(gnutls_session_t session,
 		}
 	}
 
-	if(buf->length < 3) {
+	if (buf->length < 3) {
 		/* no retry configs, inconsistency with configs and config_id */
 		gnutls_assert();
 		return -1;
 	}
-	
-	_gnutls_write_uint16(buf->length-2, buf->data);
+
+	_gnutls_write_uint16(buf->length - 2, buf->data);
 	return ret;
 }
 

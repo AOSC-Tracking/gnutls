@@ -22,7 +22,7 @@
 #ifndef GNUTLS_LIB_EXT_ECH_UTILS_H
 #define GNUTLS_LIB_EXT_ECH_UTILS_H
 
-#include <ext/ech.h>
+#include "ext/ech.h"
 
 #define ALLOCCPY(DEST, SRC, LEN, TYPE)                                   \
 	do {                                                             \
@@ -58,19 +58,18 @@ int _gnutls_ech_select_hpke_suite(ech_config_t *config,
 
 /* facilitate server side */
 int _gnutls_ech_unmarshal_key(const gnutls_datum_t *raw_data,
-				      ech_key_t **key_ptr);
+			      ech_key_t **key_ptr);
 
 int _gnutls_ech_find_key(gnutls_session_t session, uint8_t config_id,
-			 ech_hpke_suite_t *suite,
-			 ech_key_t **key_config);
+			 ech_hpke_suite_t *suite, ech_key_t **key_config);
 
 int _gnutls_ech_get_marshal_retry_configs(gnutls_session_t session,
 					  gnutls_buffer_t buf);
 
 int _gnutls_ech_decrypt_payload(gnutls_session_t session, gnutls_datum_t *outer,
 				uint8_t *enc, size_t enc_len,
-				ech_hpke_suite_t suite,
-				ech_key_t *key_config, uint8_t *ct,
-				size_t ct_len, uint8_t **pt, size_t *pt_len);
+				ech_hpke_suite_t suite, ech_key_t *key_config,
+				uint8_t *ct, size_t ct_len, uint8_t **pt,
+				size_t *pt_len);
 
 #endif /* GNUTLS_LIB_EXT_ECH_UTILS_H */

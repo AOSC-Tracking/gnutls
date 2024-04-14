@@ -3318,7 +3318,7 @@ typedef struct {
 	unsigned greased;
 	unsigned ech_accepted;
 	const gnutls_datum_t *retry_configs;
-	const unsigned char* public_name;
+	const unsigned char *public_name;
 } ech_status_t;
 
 void gnutls_ech_enable(gnutls_session_t session, unsigned enable);

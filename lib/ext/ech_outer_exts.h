@@ -22,8 +22,8 @@
 #ifndef GNUTLS_LIB_EXT_ECH_OUTER_EXTS_H
 #define GNUTLS_LIB_EXT_ECH_OUTER_EXTS_H
 
-#include <hello_ext.h>
-#include <ext/ech.h>
+#include "hello_ext.h"
+#include "ext/ech.h"
 
 extern const hello_ext_entry_st ext_mod_ech_outer_exts;
 

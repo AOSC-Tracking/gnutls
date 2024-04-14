@@ -22,8 +22,8 @@
 #ifndef GNUTLS_LIB_EXT_ECH_H
 #define GNUTLS_LIB_EXT_ECH_H
 
-#include <hello_ext.h>
-#include <nettle/hpke/hpke.h>
+#include "hello_ext.h"
+#include "nettle/hpke/hpke.h"
 
 extern const hello_ext_entry_st ext_mod_ech;
 

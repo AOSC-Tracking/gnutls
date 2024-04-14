@@ -57,7 +57,7 @@
 #include "kx.h"
 
 #ifdef ENABLE_ECH
-#include <ext/ech_utils.h>
+#include "ext/ech_utils.h"
 #endif
 
 /* to be used by supplemental data support to disable TLS1.3
@@ -749,10 +749,10 @@ int gnutls_init(gnutls_session_t *session, unsigned int flags)
 	} else {
 		(*session)->internals.ech.greased = false;
 		(*session)->internals.ech.backend = false;
-		
+
 		/* TODO: may be applicaton can call this api */
 		ret = gnutls_ech_init_keys_vault(*session);
-		if(ret < 0){
+		if (ret < 0) {
 			return gnutls_assert_val(ret);
 		}
 	}

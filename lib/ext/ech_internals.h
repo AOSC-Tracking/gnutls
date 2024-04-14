@@ -23,7 +23,7 @@
 #define GNUTLS_LIB_EXT_ECH_PROVIDER_H
 
 #include "gnutls_int.h"
-#include <ext/ech.h>
+#include "ext/ech.h"
 
 int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 					gnutls_buffer_t data);

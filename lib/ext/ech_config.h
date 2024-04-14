@@ -22,10 +22,12 @@
 #ifndef GNUTLS_LIB_EXT_ECH_CONFIG_H
 #define GNUTLS_LIB_EXT_ECH_CONFIG_H
 
-#include <gnutls_int.h>
-#include <nettle/hpke/hpke.h>
+#include "gnutls_int.h"
+#include "nettle/hpke/hpke.h"
 
 #define ECH_MAX_CONFIGS 64
+
+// TODO: REMOVE THIS FILE
 
 typedef struct ech_hpke_suite_st {
 	uint16_t kdf_id;

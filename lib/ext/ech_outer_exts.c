@@ -19,7 +19,7 @@
  *
  */
 
-#include <ext/ech_outer_exts.h>
+#include "ext/ech_outer_exts.h"
 
 static int _gnutls_ech_outer_exts_send_params(gnutls_session_t session,
 					      gnutls_buffer_st *extdata);

@@ -18,7 +18,7 @@
  *
  */
 
-#include <ext/ech_internals.h>
+#include "ext/ech_internals.h"
 #include "secrets.h"
 
 static int generate_accept_confirmation(gnutls_session_t session,
@@ -523,7 +523,7 @@ int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 	const uint8_t *ext_ptr;
 	gnutls_buffer_st decoded_inner;
 	gnutls_datum_t encoded_inner;
-	session->internals.ech.encoded_client_hello_inner = &encoded_inner; 
+	session->internals.ech.encoded_client_hello_inner = &encoded_inner;
 
 	_gnutls_buffer_init(&decoded_inner);
 
@@ -637,7 +637,7 @@ int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 	/* ECH_OUTER_EXTS should not be there after decompression */
 	_gnutls_hello_ext_save(session, GNUTLS_EXTENSION_ECH_OUTER_EXTS, 0);
 	/* FIX: */
-	_gnutls_hello_ext_save(session, GNUTLS_EXTENSION_ECH, 0);	
+	_gnutls_hello_ext_save(session, GNUTLS_EXTENSION_ECH, 0);
 	goto exit;
 
 cleanup:

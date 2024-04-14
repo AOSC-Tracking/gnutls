@@ -23,8 +23,8 @@
 #include "x509_b64.h"
 #include <nettle/yarrow.h>
 
-#include <ext/ech.h>
-#include <ext/ech_utils.h>
+#include "ext/ech.h"
+#include "ext/ech_utils.h"
 
 static int _gnutls_ech_recv_params(gnutls_session_t session,
 				   const uint8_t *data, size_t data_size);

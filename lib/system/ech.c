@@ -19,13 +19,8 @@
  *
  */
 
-#include "datum.h"
-#include <ext/ech.h>
-#include <gnutls_int.h>
-#include <gnutls/gnutls.h>
-#include <ext/ech_utils.h>
-#include <stdint.h>
-#include <string.h>
+#include "gnutls_int.h"
+#include "ext/ech_utils.h"
 
 /**
  * gnutls_ech_enable:
@@ -197,7 +192,7 @@ int gnutls_ech_init_keys_vault(gnutls_session_t session)
 	if (!vault)
 		return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
 	vault->size = 0;
-	
+
 	for (size_t i = 0; i < ECH_MAX_CONFIGS; i++) {
 		vault->locker[i].count = 0;
 		vault->locker[i].keys = NULL;
