@@ -1190,6 +1190,18 @@ typedef struct tfo_st {
 	socklen_t connect_addrlen;
 } tfo_st;
 
+#ifdef ENABLE_ECH
+typedef struct {
+	struct {
+		uint16_t tls_id;
+		size_t pos;
+
+		bool unseen; /* Caution: only for use of decompressing exts */
+	} offset[2 * MAX_EXT_TYPES];
+	size_t length;
+} ech_ext_offset_t;
+#endif
+
 typedef struct {
 	/* holds all the parsed data received by the record layer */
 	mbuffer_head_st record_buffer;
@@ -1661,7 +1673,6 @@ typedef struct {
 
 	bool ech_enabled;
 #ifdef ENABLE_ECH
-#define ECH_MAX_CONFIGS 64
 	struct {
 		bool greased;
 		bool accepted;
@@ -1697,8 +1708,12 @@ typedef struct {
 	gnutls_buffer_st sext_data[MAX_EXT_TYPES];
 	/* This offset indicate start position of exts [data] in CH excluding 
 	 * 4 bytes header. ([tls_id][size][data])
-	 */
-	size_t exts_offset_list[MAX_EXT_TYPES];
+	 * Used in case of ECH decryption and decompression */
+	/* maximum expected extensions from client: 2*MAX_EXTS_TYPES */
+
+	/* tls exts data offset */
+	ech_ext_offset_t offsets_array;
+
 #endif
 
 	/* If you add anything here, check _gnutls_handshake_internal_state_clear().

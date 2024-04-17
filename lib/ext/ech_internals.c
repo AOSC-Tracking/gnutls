@@ -55,22 +55,17 @@ static int generate_accept_confirmation(gnutls_session_t session,
 */
 static int generate_exts_data_offset(gnutls_session_t session,
 				     const uint8_t *data, size_t datalen,
-				     size_t ext_offset,
-				     size_t *exts_data_offset_list)
+				     size_t ext_offset)
 {
-	size_t next, pos;
+	size_t next, pos, i = 0;
+	ech_ext_offset_t *exts_data_offset;
 
 	if (!data)
 		return -1;
 
-	/* TODO: May be remove this exts_offset_list from session stored data */
-	if (!exts_data_offset_list)
-		exts_data_offset_list = session->internals.exts_offset_list;
-
+	exts_data_offset = &session->internals.offsets_array;
 	/* Init offset */
-	for (extensions_t i = 0; i < MAX_EXT_TYPES; i++) {
-		exts_data_offset_list[i] = 0;
-	}
+	exts_data_offset->length = 0;
 
 	pos = ext_offset;
 	size_t data_size = datalen - pos;
@@ -89,7 +84,6 @@ static int generate_exts_data_offset(gnutls_session_t session,
 
 	do {
 		uint16_t tls_id, size;
-		extensions_t gid;
 
 		DECR_LENGTH_RET(next, 2, GNUTLS_E_UNEXPECTED_EXTENSIONS_LENGTH);
 		tls_id = _gnutls_read_uint16(&data[pos]);
@@ -102,13 +96,11 @@ static int generate_exts_data_offset(gnutls_session_t session,
 		DECR_LENGTH_RET(next, size,
 				GNUTLS_E_UNEXPECTED_EXTENSIONS_LENGTH);
 
-		gid = _gnutls_ext_tls_id_gid(session, tls_id);
-		if (gid == GNUTLS_EXTENSION_INVALID) {
-			_gnutls_debug_log("no gid corresponding to tls id(%d)",
-					  tls_id);
-			continue;
-		}
-		exts_data_offset_list[gid] = pos;
+		exts_data_offset->offset[i].tls_id = tls_id;
+		exts_data_offset->offset[i].pos = pos;
+		exts_data_offset->offset[i].unseen = true;
+		exts_data_offset->length += 1;
+		i += 1;
 
 		pos += size;
 	} while (next > 2);
@@ -302,7 +294,7 @@ int _gnutls_ech_update_ech_payload(gnutls_session_t session, uint8_t *data,
 	int ret = 0;
 	size_t len, hsk_header_size, prev_len, session_id_size;
 	uint8_t *random;
-	size_t offset_arr[MAX_EXT_TYPES], ech_data_offset;
+	size_t ech_data_offset;
 	int ext_offset;
 	const mac_entry_st *prf;
 	uint8_t hrr_accept_confirmation[8];
@@ -327,15 +319,16 @@ int _gnutls_ech_update_ech_payload(gnutls_session_t session, uint8_t *data,
 	session_id_size = session->security_parameters.session_id_size;
 	ext_offset = 2 + GNUTLS_RANDOM_SIZE + (session_id_size + 1) + 2 + 1;
 
-	ret = generate_exts_data_offset(session, data, datalen, ext_offset,
-					offset_arr);
+	ret = generate_exts_data_offset(session, data, datalen, ext_offset);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
-	ech_data_offset = offset_arr[GNUTLS_EXTENSION_ECH];
-	/* if (!ech_data_offset) */
-	/* 	return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR); */
+	ret = _gnutls_ech_get_ext_data_offset(session, ECH_EXTENSION_TLS_ID,
+					      false);
+	if (ret < 0)
+		return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 
+	ech_data_offset = ret;
 	DECR_LEN(datalen, ech_data_offset);
 	data += ech_data_offset;
 
@@ -355,14 +348,14 @@ int _gnutls_ech_update_ech_payload(gnutls_session_t session, uint8_t *data,
 /* [client] return 0 if hrr_accept_confirmation matches */
 int _gnutls_ech_check_hrr_acceptance(gnutls_session_t session)
 {
-	int ret = 0, ext_offset;
+	int ret = 0;
 	gnutls_buffer_st buffer;
 
 	const gnutls_cipher_suite_entry_st *cs;
 	const mac_entry_st *prf;
 	uint8_t *data, *ptr, *random;
 	size_t len, prev_len, ech_ext_offset;
-	size_t data_offset_list[MAX_EXT_TYPES];
+	int ext_offset;
 	uint8_t hrr_accept_confirmation[8];
 
 	_gnutls_buffer_init(&buffer);
@@ -394,19 +387,21 @@ int _gnutls_ech_check_hrr_acceptance(gnutls_session_t session)
 	data += prev_len + HANDSHAKE_HEADER_SIZE(session);
 
 	ext_offset = _gnutls_ext_get_extensions_offset(session);
-	ret = generate_exts_data_offset(session, ptr, len, ext_offset,
-					data_offset_list);
+	ret = generate_exts_data_offset(session, ptr, len, ext_offset);
 	if (ret < 0) {
 		gnutls_assert();
 		goto cleanup;
 	}
 
 	/* ech payload must be all zeroes */
-	ech_ext_offset = data_offset_list[GNUTLS_EXTENSION_ECH];
-	if (!ech_ext_offset) {
+	ret = _gnutls_ech_get_ext_data_offset(session, ECH_EXTENSION_TLS_ID,
+					      false);
+	if (ret < 0) {
 		gnutls_assert();
 		goto cleanup;
 	}
+
+	ech_ext_offset = ret;
 
 	DECR_LEN(len, ech_ext_offset);
 	ptr += ech_ext_offset;
@@ -541,7 +536,7 @@ int _gnutls_ech_preprocess_client_hello(gnutls_session_t session,
 	/* keep each exts data offset in session for later use, while 
 	   decryption(aad)& decompressing */
 	ret = generate_exts_data_offset(session, data->data, data->length,
-					ext_offset, NULL);
+					ext_offset);
 
 	/* TODO: This could be optimise if we use exts_data_offset_list */
 

@@ -42,15 +42,15 @@ const hello_ext_entry_st ext_mod_ech_outer_exts = {
 static int decode_inner(gnutls_session_t session, const uint8_t *data,
 			size_t data_size)
 {
-	int ret = 0;
+	int ret = 0, offset = 0, last_offset = 0;
 	gnutls_buffer_st inner;
-	size_t len, total_len;
-	const uint8_t *ptr;
+	size_t len, total_len, ext_data_len;
+	const uint8_t *ptr = NULL;
 	gnutls_datum_t full_ch_outer;
-	uint16_t offset, size;
+	uint16_t size;
 
-	/* to ensure same extension is not referenced twice */
-	size_t ref_exts = 0;
+	uint16_t tls_id;
+	const uint8_t *ext_ptr;
 
 	_gnutls_buffer_init(&inner);
 
@@ -76,19 +76,10 @@ static int decode_inner(gnutls_session_t session, const uint8_t *data,
 
 	/* replace ech_outer_ext with compressed exts into CHInner from CHOuter */
 	for (size_t i = 0; i < session->internals.ech.outer_exts_len; i++) {
-		uint16_t gid, tls_id;
-		const uint8_t *ext_ptr;
-		size_t ext_data_len, last_offset = 0;
-
 		tls_id = session->internals.ech.outer_exts[i];
-		gid = _gnutls_ext_tls_id_gid(session, tls_id);
-		if (gid == GNUTLS_EXTENSION_INVALID) {
-			/* Ignore if extension not supported by GNUTLS */
-			continue;
-		}
 
-		if ((ref_exts & (1 << gid)) || gid == GNUTLS_EXTENSION_ECH) {
-			/* Refrenced more than once, or refrenced ECH_EXT */
+		if (tls_id == GNUTLS_EXTENSION_ECH) {
+			/* Refrenced ECH_EXT */
 			ret = gnutls_assert_val(GNUTLS_E_ILLEGAL_PARAMETER);
 			goto cleanup;
 		}
@@ -96,12 +87,15 @@ static int decode_inner(gnutls_session_t session, const uint8_t *data,
 		/* this offset indicate start position of exts data
 		   ([tls_id][size][data])
 		*/
-		offset = _gnutls_ech_get_ext_data_offset(session, gid) + 4;
+		offset =
+			_gnutls_ech_get_ext_data_offset(session, tls_id, true) +
+			4;
 
-		if (!offset || last_offset > offset) {
+		if (offset < 0 || last_offset > offset) {
+			/* check if refrenced more than once*/
 			/* check if referenced extension missing in CHOuter or
 			   out of order */
-			ret = gnutls_assert_val(GNUTLS_E_ILLEGAL_PARAMETER);
+			gnutls_assert();
 			goto cleanup;
 		}
 
@@ -115,7 +109,6 @@ static int decode_inner(gnutls_session_t session, const uint8_t *data,
 			goto cleanup;
 		}
 		last_offset = offset;
-		ref_exts = ref_exts | (1 << gid);
 	}
 
 	DECR_LEN(total_len, data_size + 4);

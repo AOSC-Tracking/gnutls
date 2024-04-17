@@ -573,12 +573,14 @@ int _gnutls_ech_decrypt_payload(gnutls_session_t session, gnutls_datum_t *outer,
 				uint8_t *ct, size_t ct_len, uint8_t **pt,
 				size_t *pt_len)
 {
-	int ret = 0;
+	int ret = 0, pos;
 	uint8_t *shared_secret = NULL, *exporter_secret = NULL;
 	uint8_t *key = NULL, *base_nonce = NULL;
 	gnutls_buffer_st info, aad;
 	const char *data = "tls ech\0";
 	uint64_t seq_n = 0;
+
+	size_t payload_len;
 
 	_gnutls_buffer_init(&info);
 	_gnutls_buffer_init(&aad);
@@ -619,7 +621,6 @@ int _gnutls_ech_decrypt_payload(gnutls_session_t session, gnutls_datum_t *outer,
 
 	/* generate clientHelloOuterAAD */
 
-	size_t pos, payload_len;
 	ret = _gnutls_buffer_append_data(&aad, outer->data, outer->size);
 	if (ret < 0) {
 		gnutls_assert();
@@ -627,9 +628,10 @@ int _gnutls_ech_decrypt_payload(gnutls_session_t session, gnutls_datum_t *outer,
 	}
 
 	/* ech ext payload postion in outer */
-	pos = _gnutls_ech_get_ext_data_offset(session, GNUTLS_EXTENSION_ECH);
-	if (pos == 0) {
-		ret = gnutls_assert_val(-1);
+	pos = _gnutls_ech_get_ext_data_offset(session, ECH_EXTENSION_TLS_ID,
+					      false);
+	if (pos < 0) {
+		gnutls_assert();
 		goto cleanup;
 	}
 

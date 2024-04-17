@@ -27,6 +27,11 @@
 
 extern const hello_ext_entry_st ext_mod_ech;
 
+#define ECH_MAX_CONFIGS 64
+#define ECH_EXTENSION_TLS_ID 65037
+#define KEY_SHARE_EXTENSION_TLS_ID 51
+#define ECH_OUTER_EXTS_TLS_ID 64768
+
 typedef struct ech_hpke_suite_st {
 	uint16_t kdf_id;
 	uint16_t aead_id;
@@ -90,12 +95,29 @@ typedef struct {
 	uint8_t *payload;
 } ech_ext_st;
 
+/* TODO: may be move this somewhere else */
 inline static size_t _gnutls_ech_get_ext_data_offset(gnutls_session_t session,
-						     extensions_t gid)
+						     uint16_t tls_id,
+						     bool unseen_check)
 {
-	if (gid > MAX_EXT_TYPES)
-		return 0;
-	return session->internals.exts_offset_list[gid];
-}
+	ech_ext_offset_t *offsets_array;
+	int pos = -1;
+	offsets_array = &session->internals.offsets_array;
 
+	for (size_t i = 0; i < offsets_array->length; i++) {
+		if (offsets_array->offset[i].tls_id == tls_id) {
+			pos = offsets_array->offset[i].pos;
+			if (!unseen_check)
+				return offsets_array->offset[i].pos;
+
+			if (offsets_array->offset[i].unseen)
+				offsets_array->offset[i].unseen = false;
+			else
+				pos = gnutls_assert_val(
+					GNUTLS_E_ILLEGAL_PARAMETER);
+			break;
+		}
+	}
+	return pos;
+}
 #endif /* GNUTLS_LIB_EXT_ECH_H */

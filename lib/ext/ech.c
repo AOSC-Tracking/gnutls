@@ -421,7 +421,7 @@ static int get_encoded_inner(gnutls_session_t session, gnutls_buffer_st *inner,
 	DECR_LENGTH_RET(len, next, GNUTLS_E_UNEXPECTED_EXTENSIONS_LENGTH);
 
 	do {
-		uint16_t tls_id, gid;
+		uint16_t tls_id;
 		uint8_t *sdata;
 		DECR_LENGTH_RET(next, 2, GNUTLS_E_UNEXPECTED_EXTENSIONS_LENGTH);
 		tls_id = _gnutls_read_uint16(&ptr[pos]);
@@ -436,9 +436,8 @@ static int get_encoded_inner(gnutls_session_t session, gnutls_buffer_st *inner,
 		sdata = &ptr[pos];
 		pos += size;
 
-		gid = _gnutls_ext_tls_id_gid(session, tls_id);
-
-		if (gid != GNUTLS_EXTENSION_KEY_SHARE) {
+		/* KEY_SHARE */
+		if (tls_id != KEY_SHARE_EXTENSION_TLS_ID) {
 			/* copy extension */
 			ret = _gnutls_buffer_append_data(buf, sdata - 4,
 							 size + 4);
@@ -454,8 +453,10 @@ static int get_encoded_inner(gnutls_session_t session, gnutls_buffer_st *inner,
 			/* append extension data for GNUTLS_EXTENSION_ECH_OUTER_EXTS */
 			size_t length = session->internals.ech.outer_exts_len;
 
+			/* ECH_OUTER_EXTS(0xfd00) */
 			/* TODO: Add gid to tls_id */
-			ret = _gnutls_buffer_append_prefix(buf, 16, 0xfd00);
+			ret = _gnutls_buffer_append_prefix(
+				buf, 16, ECH_OUTER_EXTS_TLS_ID);
 			if (ret < 0)
 				return gnutls_assert_val(ret);
 			ret = _gnutls_buffer_append_prefix(buf, 16,

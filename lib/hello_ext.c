@@ -196,8 +196,8 @@ const char *gnutls_ext_get_name(unsigned int ext)
 
 /* Returns %GNUTLS_EXTENSION_INVALID on error
  */
-/* TODO: static */
-unsigned _gnutls_ext_tls_id_gid(gnutls_session_t session, unsigned tls_id)
+static unsigned _gnutls_ext_tls_id_gid(gnutls_session_t session,
+				       unsigned tls_id)
 {
 	unsigned i;
 
