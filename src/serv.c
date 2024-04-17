@@ -606,6 +606,10 @@ static char *peer_print_info(gnutls_session_t session, int *ret_length,
 	gnutls_protocol_t version;
 	size_t ncrtinfo = 0;
 
+#ifdef ENABLE_ECH
+	ech_status_t status;
+#endif
+
 	if (verbose == 0) {
 		http_buffer = malloc(len);
 		if (http_buffer == NULL)
@@ -807,6 +811,18 @@ static char *peer_print_info(gnutls_session_t session, int *ret_length,
 		tmp = str_unknown;
 	snprintf(tmp_buffer, tmp_buffer_size,
 		 "<TR><TD>MAC</TD><TD>%s</TD></TR>\n", tmp);
+
+#ifdef ENABLE_ECH
+	gnutls_ech_get_status(session, &status);
+	if (status.accepted)
+		snprintf(
+			tmp_buffer, tmp_buffer_size,
+			"<TR><TD>ECH STATUS</TD><TD style='color:green;'>SUCCESS</TD></TR>\n");
+	else
+		snprintf(
+			tmp_buffer, tmp_buffer_size,
+			"<TR><TD>ECH STATUS</TD><TD style='color: red;'>FAILURE</TD></TR>\n");
+#endif
 
 	snprintf(tmp_buffer, tmp_buffer_size, "</TABLE></P>\n");
 

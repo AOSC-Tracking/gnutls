@@ -170,11 +170,15 @@ exit:
 **/
 void gnutls_ech_get_status(gnutls_session_t session, ech_status_t *status)
 {
-	status->ech_enabled = session->internals.ech_enabled;
+	/* TODO: may be use a seprate structure for client and server status */
+	status->enabled = session->internals.ech_enabled;
 	status->greased = session->internals.ech.greased;
-	status->retry_configs = &session->internals.ech.retry_configs;
-	status->ech_accepted = session->internals.ech.accepted;
-	status->public_name = session->internals.ech.public_name.data;
+	status->accepted = session->internals.ech.accepted;
+
+	if (!IS_SERVER(session)) {
+		status->retry_configs = &session->internals.ech.retry_configs;
+		status->name = (char *)session->internals.ech.public_name.data;
+	}
 }
 
 /**

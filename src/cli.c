@@ -476,11 +476,12 @@ static int cert_verify_callback(gnutls_session_t session)
 #ifdef ENABLE_ECH
 	gnutls_ech_get_status(session, &ech_status);
 
-	if (ech_status.ech_enabled && !ech_status.ech_accepted) {
-		if (!ech_status.public_name)
+	/* TODO: may be consider ECH GREASE condition too */
+	if (ech_status.enabled && !ech_status.accepted) {
+		if (!ech_status.name || !strlen(ech_status.name))
 			log_msg(stdout, "[ECH]: public_name not found\n");
 		else {
-			host = (char *)ech_status.public_name;
+			host = (char *)ech_status.name;
 			log_msg(stdout, "[ECH]: verifying certificate for %s\n",
 				host);
 		}
@@ -1455,7 +1456,7 @@ int main(int argc, char **argv)
 	if (!ENABLED_OPT(DISABLE_ECH)) {
 		gnutls_ech_get_status(hd.session, &ech_status);
 
-		if (ech_status.ech_accepted) {
+		if (ech_status.accepted) {
 			log_msg(stdout, "[ECH]:%s\n", "Success");
 		} else if (ech_status.retry_configs &&
 			   ech_status.retry_configs->data) {
@@ -1477,7 +1478,7 @@ int main(int argc, char **argv)
 			if (hd.secure) {
 				log_msg(stdout, "- Handshake was completed\n");
 			}
-			if (ech_status.ech_accepted) {
+			if (ech_status.accepted) {
 				log_msg(stdout, "[ECH]:%s\n", "Success");
 			}
 		} else {

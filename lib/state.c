@@ -876,7 +876,8 @@ void gnutls_deinit(gnutls_session_t session)
 
 	/* deinit server ech key and corresponding ech configs */
 	/* TODO: may be application can do this */
-	gnutls_ech_deinit_keys_vault(session);
+	if (IS_SERVER(session))
+		gnutls_ech_deinit_keys_vault(session);
 
 	_gnutls_free_datum(&session->internals.ech.enc);
 	_gnutls_buffer_clear(&session->internals.ech.client_hello_inner);

@@ -3314,11 +3314,11 @@ gnutls_transport_is_ktls_enabled(gnutls_session_t session);
 /* ECH stuff */
 /* TODO: may use enum or define for status flags */
 typedef struct {
-	unsigned ech_enabled;
+	unsigned enabled;
 	unsigned greased;
-	unsigned ech_accepted;
+	unsigned accepted;
 	const gnutls_datum_t *retry_configs;
-	const unsigned char *public_name;
+	const char *name;
 } ech_status_t;
 
 void gnutls_ech_enable(gnutls_session_t session, unsigned enable);
