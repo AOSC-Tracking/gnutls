@@ -25,7 +25,7 @@
 #define GNUTLS_LIB_GNUTLS_INT_H
 
 #ifdef HAVE_CONFIG_H
-#include <config.h>
+#include "config.h"
 #endif
 
 #include <stddef.h>
@@ -82,7 +82,7 @@ typedef int ssize_t;
 #include <gnutls/dtls.h>
 #include <gnutls/abstract.h>
 #include <gnutls/socket.h>
-#include <system.h>
+#include "system.h"
 
 /* in case we compile with system headers taking priority, we
  * make sure that some new attributes are still available.
@@ -232,13 +232,16 @@ typedef enum record_send_state_t {
 
 #define MAX_PK_PARAM_SIZE 2048
 
-/* defaults for verification functions
+/* Defaults for verification functions.
+ *
+ * update many_icas in tests/test-chains.h when increasing
+ * DEFAULT_MAX_VERIFY_DEPTH.
  */
 #define DEFAULT_MAX_VERIFY_DEPTH 16
 #define DEFAULT_MAX_VERIFY_BITS (MAX_PK_PARAM_SIZE * 8)
 #define MAX_VERIFY_DEPTH 4096
 
-#include <mem.h>
+#include "mem.h"
 
 #define MEMSUB(x, y) ((ssize_t)((ptrdiff_t)x - (ptrdiff_t)y))
 
@@ -267,7 +270,7 @@ typedef enum record_send_state_t {
 
 #define GNUTLS_KX_INVALID (-1)
 
-#include <mpi.h>
+#include "mpi.h"
 
 typedef enum handshake_state_t {
 	STATE0 = 0,
@@ -403,6 +406,8 @@ typedef enum extensions_t {
 	GNUTLS_EXTENSION_RECORD_SIZE_LIMIT,
 	GNUTLS_EXTENSION_MAX_RECORD_SIZE,
 	GNUTLS_EXTENSION_COMPRESS_CERTIFICATE,
+	GNUTLS_EXTENSION_ECH,
+	GNUTLS_EXTENSION_ECH_OUTER_EXTS,
 	/*
 	 * pre_shared_key and dumbfw must always be the last extensions,
 	 * in that order */
@@ -453,8 +458,9 @@ typedef enum content_type_t {
 #define GNUTLS_PK_ANY (gnutls_pk_algorithm_t) - 1
 #define GNUTLS_PK_NONE (gnutls_pk_algorithm_t) - 2
 
-#define GNUTLS_PK_IS_RSA(pk) \
-	((pk) == GNUTLS_PK_RSA || (pk) == GNUTLS_PK_RSA_PSS)
+#define GNUTLS_PK_IS_RSA(pk)                                   \
+	((pk) == GNUTLS_PK_RSA || (pk) == GNUTLS_PK_RSA_PSS || \
+	 (pk) == GNUTLS_PK_RSA_OAEP)
 
 /* Message buffers (mbuffers) structures */
 
@@ -821,8 +827,8 @@ typedef struct {
 
 /* STATE (cont) */
 
-#include <hash_int.h>
-#include <cipher_int.h>
+#include "hash_int.h"
+#include "cipher_int.h"
 
 typedef struct {
 	uint8_t id[2]; /* used to be (in TLS 1.2) hash algorithm , PK algorithm */
@@ -875,6 +881,7 @@ typedef struct {
 
 	uint8_t master_secret[GNUTLS_MASTER_SIZE];
 	uint8_t client_random[GNUTLS_RANDOM_SIZE];
+	uint8_t client_inner_random[GNUTLS_RANDOM_SIZE];
 	uint8_t server_random[GNUTLS_RANDOM_SIZE];
 	uint8_t session_id[GNUTLS_MAX_SESSION_ID_SIZE];
 	uint8_t session_id_size;
@@ -1088,7 +1095,6 @@ struct gnutls_priority_st {
 	bool _no_etm;
 	bool _no_ext_master_secret;
 	bool _allow_key_usage_violation;
-	bool _allow_wrong_pms;
 	bool _dumbfw;
 	unsigned int _dh_prime_bits; /* old (deprecated) variable */
 
@@ -1106,7 +1112,6 @@ struct gnutls_priority_st {
 	(x)->no_etm = 1;                    \
 	(x)->no_ext_master_secret = 1;      \
 	(x)->allow_key_usage_violation = 1; \
-	(x)->allow_wrong_pms = 1;           \
 	(x)->dumbfw = 1
 
 #define ENABLE_PRIO_COMPAT(x)                \
@@ -1115,7 +1120,6 @@ struct gnutls_priority_st {
 	(x)->_no_etm = 1;                    \
 	(x)->_no_ext_master_secret = 1;      \
 	(x)->_allow_key_usage_violation = 1; \
-	(x)->_allow_wrong_pms = 1;           \
 	(x)->_dumbfw = 1
 
 /* DH and RSA parameters types.
@@ -1186,13 +1190,26 @@ typedef struct tfo_st {
 	socklen_t connect_addrlen;
 } tfo_st;
 
+#ifdef ENABLE_ECH
+typedef struct {
+	struct {
+		uint16_t tls_id;
+		size_t pos;
+
+		bool unseen; /* Caution: only for use of decompressing exts */
+	} offset[2 * MAX_EXT_TYPES];
+	size_t length;
+} ech_ext_offset_t;
+#endif
+
 typedef struct {
 	/* holds all the parsed data received by the record layer */
 	mbuffer_head_st record_buffer;
 
-	int handshake_hash_buffer_prev_len; /* keeps the length of handshake_hash_buffer, excluding
-						 * the last received message */
+	int handshake_hash_buffer_prev_len; /* keeps the length of handshake_hash_buffer, excluding the last received message */
+	int handshake_hash_buffer_inner_prev_len;
 	unsigned handshake_hash_buffer_client_hello_len; /* if non-zero it is the length of data until the client hello message */
+	unsigned handshake_hash_buffer_inner_client_hello_len;
 	unsigned handshake_hash_buffer_client_kx_len; /* if non-zero it is the length of data until the
 							 * the client key exchange message */
 	unsigned handshake_hash_buffer_server_finished_len; /* if non-zero it is the length of data until the
@@ -1202,6 +1219,7 @@ typedef struct {
 	gnutls_buffer_st
 		handshake_hash_buffer; /* used to keep the last received handshake
 						 * message */
+	gnutls_buffer_st handshake_hash_buffer_inner;
 
 	bool resumable; /* if we can resume that session */
 
@@ -1242,7 +1260,6 @@ typedef struct {
 	bool no_etm;
 	bool no_ext_master_secret;
 	bool allow_key_usage_violation;
-	bool allow_wrong_pms;
 	bool dumbfw;
 
 	/* old (deprecated) variable. This is used for both srp_prime_bits
@@ -1304,7 +1321,7 @@ typedef struct {
 		*auth_struct; /* used in handshake packets and KX algorithms */
 
 	/* this is the highest version available
-	 * to the peer. (advertized version).
+	 * to the peer. (advertised version).
 	 * This is obtained by the Handshake Client Hello
 	 * message. (some implementations read the Record version)
 	 */
@@ -1470,7 +1487,7 @@ typedef struct {
 #define HSK_KEY_UPDATE_ASKED (1 << 7) /* flag is not used during handshake */
 #define HSK_FALSE_START_USED (1 << 8) /* TLS1.2 only */
 #define HSK_HAVE_FFDHE \
-	(1 << 9) /* whether the peer has advertized at least an FFDHE group */
+	(1 << 9) /* whether the peer has advertised at least an FFDHE group */
 #define HSK_USED_FFDHE \
 	(1 << 10) /* whether ffdhe was actually negotiated and used */
 #define HSK_PSK_KE_MODES_SENT (1 << 11)
@@ -1654,9 +1671,57 @@ typedef struct {
 	/* Compression method for certificate compression */
 	gnutls_compression_method_t compress_certificate_method;
 
+	bool ech_enabled;
+#ifdef ENABLE_ECH
+	struct {
+		bool greased;
+		bool accepted;
+		bool backend;
+
+		gnutls_datum_t retry_configs;
+
+		uint8_t *shared_secret;
+		uint8_t config_id;
+		gnutls_datum_t enc;
+		gnutls_datum_t public_name;
+		struct ech_hpke_suite_st *hpke_suite;
+		struct ech_config_st *config;
+
+		/* flag to generate exts data for outerCH or innerCH */
+		enum {
+			ECH_OUTER = 0,
+			ECH_INNER
+		} gen_ext;
+
+		/* Keeps the ordered extensions to compress */
+		uint16_t outer_exts[MAX_EXT_TYPES];
+		uint8_t outer_exts_len;
+
+		/* server */
+		struct ech_server_vault_st *vault;
+
+		gnutls_datum_t *encoded_client_hello_inner;
+		gnutls_buffer_st client_hello_inner;
+	} ech;
+
+	/* This stores serialized extension data*/
+	gnutls_buffer_st sext_data[MAX_EXT_TYPES];
+	/* This offset indicate start position of exts [data] in CH excluding 
+	 * 4 bytes header. ([tls_id][size][data])
+	 * Used in case of ECH decryption and decompression */
+	/* maximum expected extensions from client: 2*MAX_EXTS_TYPES */
+
+	/* tls exts data offset */
+	ech_ext_offset_t offsets_array;
+
+#endif
+
 	/* If you add anything here, check _gnutls_handshake_internal_state_clear().
 	 */
 } internals_st;
+
+/* To check if ech is enabled */
+#define IS_ECH (session->internals.ech_enabled)
 
 /* Maximum number of epochs we keep around. */
 #define MAX_EPOCH_INDEX 4
@@ -1726,7 +1791,7 @@ inline static int _gnutls_timespec_cmp(struct timespec *a, struct timespec *b)
 	return 0;
 }
 
-#include <algorithms.h>
+#include "algorithms.h"
 inline static int _gnutls_set_current_version(gnutls_session_t s, unsigned v)
 {
 	s->security_parameters.pversion = version_to_entry(v);
@@ -1793,5 +1858,6 @@ get_certificate_type(gnutls_session_t session, gnutls_ctype_target_t target)
 extern unsigned int _gnutls_global_version;
 
 bool _gnutls_config_is_ktls_enabled(void);
+bool _gnutls_config_is_rsa_pkcs1_encrypt_allowed(void);
 
 #endif /* GNUTLS_LIB_GNUTLS_INT_H */

@@ -24,19 +24,19 @@
 #include <stdio.h>
 #include <string.h>
 #include "errors.h"
-#include <datum.h>
-#include <pkcs11_int.h>
+#include "datum.h"
+#include "pkcs11_int.h"
 #include <gnutls/abstract.h>
-#include <tls-sig.h>
-#include <pk.h>
-#include <x509_int.h>
-#include <num.h>
-#include <x509/common.h>
-#include <x509_b64.h>
-#include <abstract_int.h>
-#include <fips.h>
+#include "tls-sig.h"
+#include "pk.h"
+#include "x509_int.h"
+#include "num.h"
+#include "x509/common.h"
+#include "x509_b64.h"
+#include "abstract_int.h"
+#include "fips.h"
 #include "urls.h"
-#include <ecc.h>
+#include "ecc.h"
 
 static int pubkey_verify_hashed_data(const gnutls_sign_entry_st *se,
 				     const mac_entry_st *me,
@@ -54,6 +54,7 @@ unsigned pubkey_to_bits(const gnutls_pk_params_st *params)
 	switch (params->algo) {
 	case GNUTLS_PK_RSA:
 	case GNUTLS_PK_RSA_PSS:
+	case GNUTLS_PK_RSA_OAEP:
 		return _gnutls_mpi_get_nbits(params->params[RSA_MODULUS]);
 	case GNUTLS_PK_DSA:
 		return _gnutls_mpi_get_nbits(params->params[DSA_P]);
@@ -363,9 +364,8 @@ int gnutls_pubkey_get_preferred_hash_algorithm(gnutls_pubkey_t key,
 
 /* The EC_PARAMS attribute can contain either printable string with curve name
  * or OID defined in RFC 8410 */
-static int
-gnutls_pubkey_parse_ecc_eddsa_params(const gnutls_datum_t *parameters,
-				     gnutls_ecc_curve_t *outcurve)
+int _gnutls_pubkey_parse_ecc_eddsa_params(const gnutls_datum_t *parameters,
+					  gnutls_ecc_curve_t *outcurve)
 {
 	gnutls_ecc_curve_t curve = GNUTLS_ECC_CURVE_INVALID;
 	asn1_node asn1 = NULL;
@@ -475,7 +475,7 @@ static int gnutls_pubkey_import_ecc_eddsa(gnutls_pubkey_t key,
 	gnutls_ecc_curve_t curve = GNUTLS_ECC_CURVE_INVALID;
 	gnutls_datum_t raw_point = { NULL, 0 };
 
-	ret = gnutls_pubkey_parse_ecc_eddsa_params(parameters, &curve);
+	ret = _gnutls_pubkey_parse_ecc_eddsa_params(parameters, &curve);
 	if (ret < 0) {
 		return gnutls_assert_val(ret);
 	}
@@ -700,6 +700,7 @@ int gnutls_pubkey_import_pkcs11(gnutls_pubkey_t key, gnutls_pkcs11_obj_t obj,
 						    &obj->pubkey[1]);
 		break;
 	case GNUTLS_PK_EDDSA_ED25519:
+	case GNUTLS_PK_EDDSA_ED448:
 		ret = gnutls_pubkey_import_ecc_eddsa(key, &obj->pubkey[0],
 						     &obj->pubkey[1]);
 		break;
@@ -1067,6 +1068,65 @@ int gnutls_pubkey_export_dsa_raw2(gnutls_pubkey_t key, gnutls_datum_t *p,
 			_gnutls_free_datum(g);
 			_gnutls_free_datum(q);
 			return ret;
+		}
+	}
+
+	return 0;
+}
+
+/**
+ * gnutls_pubkey_export_dh_raw:
+ * @key: Holds the public key
+ * @params: will hold the Diffie-Hellman parameter (optional), must be initialized
+ * @y: will hold the y
+ * @flags: flags from %gnutls_abstract_export_flags_t
+ *
+ * This function will export the Diffie-Hellman public key parameter
+ * found in the given public key.  The new parameter will be allocated
+ * using gnutls_malloc() and will be stored in the appropriate datum.
+ *
+ * To retrieve other parameters common in both public key and private
+ * key, use gnutls_dh_params_export_raw().
+ *
+ * This function allows for %NULL parameters since 3.4.1.
+ *
+ * Returns: %GNUTLS_E_SUCCESS on success, otherwise a negative error code.
+ *
+ * Since: 3.8.2
+ **/
+int gnutls_pubkey_export_dh_raw(gnutls_pubkey_t key, gnutls_dh_params_t params,
+				gnutls_datum_t *y, unsigned flags)
+{
+	int ret;
+	mpi_dprint_func dprint = _gnutls_mpi_dprint_lz;
+
+	if (flags & GNUTLS_EXPORT_FLAG_NO_LZ) {
+		dprint = _gnutls_mpi_dprint;
+	}
+
+	if (key == NULL) {
+		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
+	}
+
+	if (key->params.algo != GNUTLS_PK_DH) {
+		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
+	}
+
+	if (params) {
+		params->params[0] = _gnutls_mpi_copy(key->params.params[DH_P]);
+		params->params[1] = _gnutls_mpi_copy(key->params.params[DH_G]);
+		if (key->params.params[DH_Q]) {
+			params->params[2] =
+				_gnutls_mpi_copy(key->params.params[DH_Q]);
+		}
+		params->q_bits = key->params.qbits;
+	}
+
+	/* Y */
+	if (y) {
+		ret = dprint(key->params.params[DH_Y], y);
+		if (ret < 0) {
+			return gnutls_assert_val(ret);
 		}
 	}
 
@@ -1666,7 +1726,7 @@ int gnutls_pubkey_import_ecc_raw(gnutls_pubkey_t key, gnutls_ecc_curve_t curve,
 	gnutls_pk_params_release(&key->params);
 	gnutls_pk_params_init(&key->params);
 
-	if (curve_is_eddsa(curve)) {
+	if (curve_is_eddsa(curve) || curve_is_modern_ecdh(curve)) {
 		unsigned size = gnutls_ecc_curve_get_size(curve);
 		if (x->size != size) {
 			ret = gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
@@ -1685,6 +1745,12 @@ int gnutls_pubkey_import_ecc_raw(gnutls_pubkey_t key, gnutls_ecc_curve_t curve,
 			break;
 		case GNUTLS_ECC_CURVE_ED448:
 			key->params.algo = GNUTLS_PK_EDDSA_ED448;
+			break;
+		case GNUTLS_ECC_CURVE_X25519:
+			key->params.algo = GNUTLS_PK_ECDH_X25519;
+			break;
+		case GNUTLS_ECC_CURVE_X448:
+			key->params.algo = GNUTLS_PK_ECDH_X448;
 			break;
 		default:
 			break;
@@ -1888,44 +1954,42 @@ int gnutls_pubkey_import_dsa_raw(gnutls_pubkey_t key, const gnutls_datum_t *p,
 				 const gnutls_datum_t *g,
 				 const gnutls_datum_t *y)
 {
-	size_t siz = 0;
+	int ret;
 
-	if (key == NULL) {
-		gnutls_assert();
-		return GNUTLS_E_INVALID_REQUEST;
+	if (unlikely(key == NULL || p == NULL || q == NULL || g == NULL ||
+		     y == NULL)) {
+		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 	}
 
 	gnutls_pk_params_release(&key->params);
 	gnutls_pk_params_init(&key->params);
 
-	siz = p->size;
-	if (_gnutls_mpi_init_scan_nz(&key->params.params[0], p->data, siz)) {
+	if (_gnutls_mpi_init_scan_nz(&key->params.params[DSA_P], p->data,
+				     p->size)) {
 		gnutls_assert();
-		return GNUTLS_E_MPI_SCAN_FAILED;
+		ret = GNUTLS_E_MPI_SCAN_FAILED;
+		goto cleanup;
 	}
 
-	siz = q->size;
-	if (_gnutls_mpi_init_scan_nz(&key->params.params[1], q->data, siz)) {
+	if (_gnutls_mpi_init_scan_nz(&key->params.params[DSA_Q], q->data,
+				     q->size)) {
 		gnutls_assert();
-		_gnutls_mpi_release(&key->params.params[0]);
-		return GNUTLS_E_MPI_SCAN_FAILED;
+		ret = GNUTLS_E_MPI_SCAN_FAILED;
+		goto cleanup;
 	}
 
-	siz = g->size;
-	if (_gnutls_mpi_init_scan_nz(&key->params.params[2], g->data, siz)) {
+	if (_gnutls_mpi_init_scan_nz(&key->params.params[DSA_G], g->data,
+				     g->size)) {
 		gnutls_assert();
-		_gnutls_mpi_release(&key->params.params[1]);
-		_gnutls_mpi_release(&key->params.params[0]);
-		return GNUTLS_E_MPI_SCAN_FAILED;
+		ret = GNUTLS_E_MPI_SCAN_FAILED;
+		goto cleanup;
 	}
 
-	siz = y->size;
-	if (_gnutls_mpi_init_scan_nz(&key->params.params[3], y->data, siz)) {
+	if (_gnutls_mpi_init_scan_nz(&key->params.params[DSA_Y], y->data,
+				     y->size)) {
 		gnutls_assert();
-		_gnutls_mpi_release(&key->params.params[2]);
-		_gnutls_mpi_release(&key->params.params[1]);
-		_gnutls_mpi_release(&key->params.params[0]);
-		return GNUTLS_E_MPI_SCAN_FAILED;
+		ret = GNUTLS_E_MPI_SCAN_FAILED;
+		goto cleanup;
 	}
 
 	key->params.params_nr = DSA_PUBLIC_PARAMS;
@@ -1933,6 +1997,66 @@ int gnutls_pubkey_import_dsa_raw(gnutls_pubkey_t key, const gnutls_datum_t *p,
 	key->bits = pubkey_to_bits(&key->params);
 
 	return 0;
+
+cleanup:
+	gnutls_pk_params_clear(&key->params);
+	gnutls_pk_params_release(&key->params);
+
+	return ret;
+}
+
+/**
+ * gnutls_pubkey_import_dh_raw:
+ * @key: The structure to store the parsed key
+ * @params: holds the %gnutls_dh_params_t
+ * @y: holds the y
+ *
+ * This function will convert the given Diffie-Hellman raw parameters
+ * to the native #gnutls_pubkey_t format.  The output will be stored
+ * in @key.
+ *
+ * Returns: On success, %GNUTLS_E_SUCCESS (0) is returned, otherwise a
+ *   negative error value.
+ *
+ * Since: 3.8.2
+ **/
+int gnutls_pubkey_import_dh_raw(gnutls_pubkey_t key,
+				const gnutls_dh_params_t params,
+				const gnutls_datum_t *y)
+{
+	int ret;
+
+	if (unlikely(key == NULL || params == NULL || y == NULL)) {
+		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
+	}
+
+	gnutls_pk_params_release(&key->params);
+	gnutls_pk_params_init(&key->params);
+
+	key->params.params[DH_P] = _gnutls_mpi_copy(params->params[0]);
+	key->params.params[DH_G] = _gnutls_mpi_copy(params->params[1]);
+	if (params->params[2]) {
+		key->params.params[DH_Q] = _gnutls_mpi_copy(params->params[2]);
+	}
+	key->params.qbits = params->q_bits;
+	key->params.params_nr = DH_PUBLIC_PARAMS;
+
+	if (_gnutls_mpi_init_scan_nz(&key->params.params[DH_Y], y->data,
+				     y->size)) {
+		gnutls_assert();
+		ret = GNUTLS_E_MPI_SCAN_FAILED;
+		goto cleanup;
+	}
+
+	key->params.algo = GNUTLS_PK_DH;
+	key->bits = pubkey_to_bits(&key->params);
+
+	return 0;
+
+cleanup:
+	gnutls_pk_params_clear(&key->params);
+	gnutls_pk_params_release(&key->params);
+	return ret;
 }
 
 /* Updates the gnutls_x509_spki_st parameters based on the signature
@@ -2019,8 +2143,6 @@ int gnutls_pubkey_verify_data2(gnutls_pubkey_t pubkey,
 	if (flags & GNUTLS_VERIFY_USE_TLS1_RSA)
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
-	memcpy(&params, &pubkey->params.spki, sizeof(gnutls_x509_spki_st));
-
 	se = _gnutls_sign_to_entry(algo);
 	if (se == NULL)
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
@@ -2029,22 +2151,28 @@ int gnutls_pubkey_verify_data2(gnutls_pubkey_t pubkey,
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
+	me = hash_to_entry(se->hash);
+	if (me == NULL && !_gnutls_pk_is_not_prehashed(se->pk))
+		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
+
+	ret = _gnutls_x509_spki_copy(&params, &pubkey->params.spki);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
 	params.pk = se->pk;
 	if (flags & GNUTLS_VERIFY_RSA_PSS_FIXED_SALT_LENGTH) {
 		params.flags |= GNUTLS_PK_FLAG_RSA_PSS_FIXED_SALT_LENGTH;
 	}
 
-	me = hash_to_entry(se->hash);
-	if (me == NULL && !_gnutls_pk_is_not_prehashed(se->pk))
-		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
-
 	ret = pubkey_verify_data(se, me, data, signature, &pubkey->params,
 				 &params, flags);
 	if (ret < 0) {
 		gnutls_assert();
+		_gnutls_x509_spki_clear(&params);
 		return ret;
 	}
 
+	_gnutls_x509_spki_clear(&params);
 	return 0;
 }
 
@@ -2087,40 +2215,58 @@ int gnutls_pubkey_verify_hash2(gnutls_pubkey_t key,
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 	}
 
-	memcpy(&params, &key->params.spki, sizeof(gnutls_x509_spki_st));
+	ret = _gnutls_x509_spki_copy(&params, &key->params.spki);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
 
 	if (flags & GNUTLS_VERIFY_USE_TLS1_RSA) {
-		if (!GNUTLS_PK_IS_RSA(key->params.algo))
-			return gnutls_assert_val(
-				GNUTLS_E_INCOMPATIBLE_SIG_WITH_KEY);
+		if (!GNUTLS_PK_IS_RSA(key->params.algo)) {
+			gnutls_assert();
+			ret = GNUTLS_E_INCOMPATIBLE_SIG_WITH_KEY;
+			goto cleanup;
+		}
 		params.pk = GNUTLS_PK_RSA;
 		/* we do not check for insecure algorithms with this flag */
-		return _gnutls_pk_verify(params.pk, hash, signature,
-					 &key->params, &params);
+		ret = _gnutls_pk_verify(params.pk, hash, signature,
+					&key->params, &params);
+		if (ret < 0) {
+			gnutls_assert();
+			goto cleanup;
+		}
 	} else {
 		se = _gnutls_sign_to_entry(algo);
-		if (se == NULL)
-			return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
+		if (se == NULL) {
+			gnutls_assert();
+			ret = GNUTLS_E_INVALID_REQUEST;
+			goto cleanup;
+		}
 
 		ret = pubkey_supports_sig(key, se);
-		if (ret < 0)
-			return gnutls_assert_val(ret);
+		if (ret < 0) {
+			gnutls_assert();
+			goto cleanup;
+		}
 
 		params.pk = se->pk;
 
 		me = hash_to_entry(se->hash);
-		if (me == NULL && !_gnutls_pk_is_not_prehashed(se->pk))
-			return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
+		if (me == NULL && !_gnutls_pk_is_not_prehashed(se->pk)) {
+			gnutls_assert();
+			ret = GNUTLS_E_INVALID_REQUEST;
+			goto cleanup;
+		}
 
 		ret = pubkey_verify_hashed_data(se, me, hash, signature,
 						&key->params, &params, flags);
 		if (ret < 0) {
 			gnutls_assert();
-			return ret;
+			goto cleanup;
 		}
 	}
 
-	return 0;
+cleanup:
+	_gnutls_x509_spki_clear(&params);
+	return ret;
 }
 
 /**
@@ -2698,9 +2844,7 @@ int gnutls_pubkey_get_spki(gnutls_pubkey_t pubkey, gnutls_x509_spki_t spki,
 	if (p->pk == GNUTLS_PK_UNKNOWN)
 		return gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
 
-	memcpy(spki, p, sizeof(gnutls_x509_spki_st));
-
-	return 0;
+	return _gnutls_x509_spki_copy(spki, p);
 }
 
 /**
@@ -2720,6 +2864,8 @@ int gnutls_pubkey_get_spki(gnutls_pubkey_t pubkey, gnutls_x509_spki_t spki,
 int gnutls_pubkey_set_spki(gnutls_pubkey_t pubkey,
 			   const gnutls_x509_spki_t spki, unsigned int flags)
 {
+	int ret;
+
 	if (pubkey == NULL) {
 		gnutls_assert();
 		return GNUTLS_E_INVALID_REQUEST;
@@ -2728,7 +2874,9 @@ int gnutls_pubkey_set_spki(gnutls_pubkey_t pubkey,
 	if (!_gnutls_pk_are_compat(pubkey->params.algo, spki->pk))
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
-	memcpy(&pubkey->params.spki, spki, sizeof(gnutls_x509_spki_st));
+	ret = _gnutls_x509_spki_copy(&pubkey->params.spki, spki);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
 
 	pubkey->params.algo = spki->pk;
 

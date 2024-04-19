@@ -171,6 +171,18 @@ int _gnutls13_recv_hello_retry_request(gnutls_session_t session,
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
+#ifdef ENABLE_ECH
+	if (IS_ECH && !session->internals.ech.greased) {
+		size_t offset =
+			2 + GNUTLS_RANDOM_SIZE + (session_id.size + 1) + 2 + 1;
+		_gnutls_ext_set_extensions_offset(session, offset);
+		ret = _gnutls13_ech_handshake_hash_buffers_inner_synth(session,
+								       prf, 1);
+		if (ret < 0) {
+		}
+	}
+#endif
+
 	if (buf->length <= 2) {
 		/* no extensions present */
 		return gnutls_assert_val(GNUTLS_E_UNEXPECTED_EXTENSIONS_LENGTH);

@@ -19,7 +19,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include <config.h>
+#include "config.h"
 
 #include <stdio.h>
 #include <errno.h>
@@ -69,11 +69,11 @@
 #include <gnutls/dane.h>
 #endif
 
-#include <common.h>
-#include <socket.h>
+#include "common.h"
+#include "socket.h"
 
 #include "gnutls-cli-options.h"
-#include <ocsptool-common.h>
+#include "ocsptool-common.h"
 
 #define MAX_BUF 4096
 
@@ -112,6 +112,13 @@ static const char *inline_commands_prefix;
 
 const char *psk_username = NULL;
 gnutls_datum_t psk_key = { NULL, 0 };
+
+#ifdef ENABLE_ECH
+gnutls_datum_t raw_ech_configs;
+ech_status_t ech_status;
+
+static void ech_configs_file_reader(void);
+#endif
 
 static gnutls_srp_client_credentials_t srp_cred;
 static gnutls_psk_client_credentials_t psk_cred;
@@ -465,6 +472,21 @@ static int cert_verify_callback(gnutls_session_t session)
 		canonicalize_host((char *)host, NULL, 0);
 	} else
 		host = hostname;
+
+#ifdef ENABLE_ECH
+	gnutls_ech_get_status(session, &ech_status);
+
+	/* TODO: may be consider ECH GREASE condition too */
+	if (ech_status.enabled && !ech_status.accepted) {
+		if (!ech_status.name || !strlen(ech_status.name))
+			log_msg(stdout, "[ECH]: public_name not found\n");
+		else {
+			host = (char *)ech_status.name;
+			log_msg(stdout, "[ECH]: verifying certificate for %s\n",
+				host);
+		}
+	}
+#endif
 
 	/* Save certificate and OCSP response */
 	if (HAVE_OPT(SAVE_CERT)) {
@@ -840,6 +862,30 @@ gnutls_session_t init_tls_session(const char *host)
 	}
 #endif
 
+#ifdef ENABLE_ECH
+	/* enabling ech only on having this ech-configs-file option allows gnutls
+	   test cases */
+
+	if (!ENABLED_OPT(DISABLE_ECH)) {
+		gnutls_ech_enable(session, 1);
+
+		if (raw_ech_configs.data) {
+			/* TODO: Any validation for public_name? */
+			ret = gnutls_ech_set1_config(session, &raw_ech_configs,
+						     NULL);
+			/* whether to proceed without ech or Grease ECH
+				   incase of no valid configs? */
+			if (ret < 0) {
+				/* Terminating if no valid configs */
+				fprintf(stderr, "[ECH]: %s\n",
+					gnutls_strerror(ret));
+				exit(1);
+			}
+		}
+	}
+
+#endif
+
 	return session;
 }
 
@@ -1050,8 +1096,9 @@ static int try_resume(socket_st *hd)
 		fclose(fp);
 	}
 
-	socket_open3(hd, hostname, service, OPT_ARG(STARTTLS_PROTO),
-		     socket_flags, CONNECT_MSG, &rdata, &edata);
+	socket_open_int(hd, hostname, service, OPT_ARG(STARTTLS_PROTO),
+			OPT_ARG(STARTTLS_NAME), socket_flags, CONNECT_MSG,
+			&rdata, &edata, NULL, NULL);
 
 	log_msg(stdout, "- Resume Handshake was completed\n");
 	if (gnutls_session_is_resumed(hd->session) != 0)
@@ -1283,6 +1330,36 @@ static void print_other_info(gnutls_session_t session)
 #endif
 }
 
+#ifdef ENABLE_ECH
+static void ech_configs_file_reader(void)
+{
+	int ret = 0;
+	if (ENABLED_OPT(DISABLE_ECH))
+		return;
+
+	gnutls_datum_t b64_data;
+
+	raw_ech_configs.data = NULL;
+	raw_ech_configs.size = 0;
+
+	if (!HAVE_OPT(ECH_CONFIGS_FILE))
+		return;
+
+	ret = gnutls_load_file(OPT_ARG(ECH_CONFIGS_FILE), &b64_data);
+	if (ret != GNUTLS_E_SUCCESS) {
+		log_msg(stdout, "\033[1;31mECH: %s, %s\033[0m\n",
+			OPT_ARG(ECH_CONFIGS_FILE), gnutls_strerror(ret));
+		return;
+	}
+
+	ret = gnutls_pem_base64_decode2(NULL, &b64_data, &raw_ech_configs);
+	if (ret != GNUTLS_E_SUCCESS) {
+		log_msg(stdout, "\033[1;31mECH: %s, %s\033[0m\n",
+			OPT_ARG(ECH_CONFIGS_FILE), gnutls_strerror(ret));
+	}
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	int ret;
@@ -1302,6 +1379,10 @@ int main(int argc, char **argv)
 #endif
 
 	cmd_parser(argc, argv);
+
+#ifdef ENABLE_ECH
+	ech_configs_file_reader();
+#endif
 
 	if (HAVE_OPT(LOGFILE)) {
 		logfile = fopen(OPT_ARG(LOGFILE), "w+");
@@ -1362,20 +1443,54 @@ int main(int argc, char **argv)
 		client_fp = fopen(OPT_ARG(SAVE_CLIENT_TRACE), "wb");
 	}
 
-	socket_open2(&hd, hostname, service, OPT_ARG(STARTTLS_PROTO),
-		     socket_flags, CONNECT_MSG, NULL, NULL, server_fp,
-		     client_fp);
+	socket_open_int(&hd, hostname, service, OPT_ARG(STARTTLS_PROTO),
+			OPT_ARG(STARTTLS_NAME), socket_flags, CONNECT_MSG, NULL,
+			NULL, server_fp, client_fp);
 
 	hd.verbose = verbose;
 
 	if (hd.secure) {
 		log_msg(stdout, "- Handshake was completed\n");
+	}
+#ifdef ENABLE_ECH
+	if (!ENABLED_OPT(DISABLE_ECH)) {
+		gnutls_ech_get_status(hd.session, &ech_status);
 
-		if (resume != 0)
-			if (try_resume(&hd)) {
-				retval = 1;
-				goto cleanup;
+		if (ech_status.accepted) {
+			log_msg(stdout, "[ECH]:%s\n", "Success");
+		} else if (ech_status.retry_configs &&
+			   ech_status.retry_configs->data) {
+			log_msg(stdout, "[ECH]:%s\n", "RETRYING");
+
+			gnutls_free(raw_ech_configs.data);
+			raw_ech_configs.size = 0;
+
+			raw_ech_configs = *ech_status.retry_configs;
+
+			/* RETRY */
+			socket_open2(&hd, hostname, service,
+				     OPT_ARG(STARTTLS_PROTO), socket_flags,
+				     CONNECT_MSG, NULL, NULL, server_fp,
+				     client_fp);
+
+			hd.verbose = verbose;
+
+			if (hd.secure) {
+				log_msg(stdout, "- Handshake was completed\n");
 			}
+			if (ech_status.accepted) {
+				log_msg(stdout, "[ECH]:%s\n", "Success");
+			}
+		} else {
+			log_msg(stdout, "[ECH]:%s\n", "FAIL");
+		}
+	}
+#endif /* ifdef ENABLE_ECH */
+	if (resume != 0) {
+		if (try_resume(&hd)) {
+			retval = 1;
+			goto cleanup;
+		}
 
 		print_other_info(hd.session);
 	}
@@ -2293,6 +2408,12 @@ static int getissuer_callback(const gnutls_x509_trust_list_t tlist,
 		fprintf(stderr,
 			"*** Cannot find caIssuer URI in certificate: %s\n",
 			gnutls_strerror(ret));
+
+		/* Initialize the output arguments as we are not
+		 * treating this as error.
+		 */
+		*issuers = NULL;
+		*issuers_size = 0;
 		return 0;
 	}
 

@@ -24,7 +24,7 @@
  * (which means it is quite unreadable)
  */
 
-#include <config.h>
+#include "config.h"
 
 #include "common.h"
 #include "gnutls-serv-options.h"
@@ -41,7 +41,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <unistd.h>
-#include <socket.h>
+#include "socket.h"
 
 /* Gnulib portability files. */
 #include "gl_linked_list.h"
@@ -186,6 +186,7 @@ static void listener_free(const void *elt)
 		close(j->fd);
 		gnutls_deinit(j->tls_session);
 	}
+	free(j);
 }
 
 /* we use primes up to 1024 in this server.
@@ -551,6 +552,33 @@ gnutls_session_t initialize_session(int dtls)
 	}
 #endif
 
+#ifdef ENABLE_ECH
+	if (HAVE_OPT(ECH_KEY_CONFIGS_FILE)) {
+		/* By default ECH is disabled */
+		gnutls_datum_t b64_data;
+		gnutls_datum_t data;
+		/* TODO: use secure way to read file */
+		ret = gnutls_load_file(OPT_ARG(ECH_KEY_CONFIGS_FILE),
+				       &b64_data);
+		if (ret != GNUTLS_E_SUCCESS) {
+			fprintf(stderr, "\033[1;31mECH: %s, %s\033[0m\n",
+				OPT_ARG(ECH_KEY_CONFIGS_FILE),
+				gnutls_strerror(ret));
+		} else {
+			ret = gnutls_pem_base64_decode2(NULL, &b64_data, &data);
+			if (ret != GNUTLS_E_SUCCESS) {
+				fprintf(stderr,
+					"\033[1;31mECH: %s, %s\033[0m\n",
+					OPT_ARG(ECH_KEY_CONFIGS_FILE),
+					gnutls_strerror(ret));
+			} else {
+				gnutls_ech_enable(session, 1);
+				ret = gnutls_ech_add1_key(session, &data, 1);
+			}
+		}
+	}
+#endif
+
 	return session;
 }
 
@@ -577,6 +605,10 @@ static char *peer_print_info(gnutls_session_t session, int *ret_length,
 	char *crtinfo = NULL;
 	gnutls_protocol_t version;
 	size_t ncrtinfo = 0;
+
+#ifdef ENABLE_ECH
+	ech_status_t status;
+#endif
 
 	if (verbose == 0) {
 		http_buffer = malloc(len);
@@ -779,6 +811,18 @@ static char *peer_print_info(gnutls_session_t session, int *ret_length,
 		tmp = str_unknown;
 	snprintf(tmp_buffer, tmp_buffer_size,
 		 "<TR><TD>MAC</TD><TD>%s</TD></TR>\n", tmp);
+
+#ifdef ENABLE_ECH
+	gnutls_ech_get_status(session, &status);
+	if (status.accepted)
+		snprintf(
+			tmp_buffer, tmp_buffer_size,
+			"<TR><TD>ECH STATUS</TD><TD style='color:green;'>SUCCESS</TD></TR>\n");
+	else
+		snprintf(
+			tmp_buffer, tmp_buffer_size,
+			"<TR><TD>ECH STATUS</TD><TD style='color: red;'>FAILURE</TD></TR>\n");
+#endif
 
 	snprintf(tmp_buffer, tmp_buffer_size, "</TABLE></P>\n");
 

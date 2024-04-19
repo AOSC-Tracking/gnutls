@@ -40,9 +40,9 @@ AC_DEFUN([LIBGNUTLS_HOOKS],
   #     in CONTRIBUTION.md for more info.
   #
   # Interfaces removed:                           AGE=0 (+bump all symbol versions in .map)
-  AC_SUBST(LT_CURRENT, 65)
+  AC_SUBST(LT_CURRENT, 69)
   AC_SUBST(LT_REVISION, 0)
-  AC_SUBST(LT_AGE, 35)
+  AC_SUBST(LT_AGE, 39)
 
   AC_SUBST(LT_SSL_CURRENT, 27)
   AC_SUBST(LT_SSL_REVISION, 2)
@@ -367,11 +367,19 @@ LIBTASN1_MINIMUM=4.9
   AC_MSG_RESULT($enable_ktls)
 
   if test "$enable_ktls" = "yes"; then
-    AC_CHECK_HEADERS([linux/tls.h], [
-      AC_DEFINE([HAVE_KTLS],[1],[KTLS headers found at compile time])
-    ], [
-      AC_MSG_ERROR([<linux/tls.h> not found])
-    ])
+    AC_MSG_CHECKING([whether KTLS is supported by the OS])
+    AS_CASE([$host_os],
+      [freebsd*], [AC_CHECK_HEADERS([sys/ktls.h], [
+        AC_DEFINE([HAVE_KTLS],[1],[KTLS headers found at compile time])
+      ], [
+        AC_MSG_ERROR([<sys/ktls.h> not found])
+      ])],
+      [linux*], [AC_CHECK_HEADERS([linux/tls.h], [
+        AC_DEFINE([HAVE_KTLS],[1],[KTLS headers found at compile time])
+      ], [
+        AC_MSG_ERROR([<linux/tls.h> not found])
+      ])]
+    )
     AC_DEFINE([ENABLE_KTLS], 1, [Enable KTLS support])
   fi
   AM_CONDITIONAL(ENABLE_KTLS, test "$enable_ktls" != "no")
@@ -391,6 +399,23 @@ LIBTASN1_MINIMUM=4.9
    AC_MSG_RESULT(yes)
   fi
   AM_CONDITIONAL(ENABLE_OCSP, test "$ac_enable_ocsp" != "no")
+
+  # For ECH
+  AC_MSG_CHECKING([whether to disable ECH extension])
+  AC_ARG_ENABLE(ech-support,
+    AS_HELP_STRING([--disable-ech-support],
+                   [disable support for the encrypted client hello (ECH) extension]),
+    ac_enable_ech=$enableval, ac_enable_ech=yes)
+  if test x$ac_enable_ech != xno; then
+   AC_MSG_RESULT(no)
+   AC_DEFINE([ENABLE_ECH], 1, [enable ECH support])
+  else
+   ac_full=0
+   AC_MSG_RESULT(yes)
+  fi
+  AM_CONDITIONAL(ENABLE_ECH, test "$ac_enable_ech" != "no")
+
+
 
   # For storing integers in pointers without warnings
   # https://developer.gnome.org/doc/API/2.0/glib/glib-Type-Conversion-Macros.html#desc

@@ -1419,6 +1419,41 @@ GNUTLS_3_8_1
 	*;
 } GNUTLS_3_7_7;
 
+GNUTLS_3_8_2
+{
+ global:
+	gnutls_pubkey_import_dh_raw;
+	gnutls_privkey_import_dh_raw;
+	gnutls_pubkey_export_dh_raw;
+	gnutls_privkey_export_dh_raw;
+	gnutls_x509_privkey_import_dh_raw;
+	gnutls_privkey_derive_secret;
+ local:
+	*;
+} GNUTLS_3_8_1;
+
+GNUTLS_3_8_4
+{
+ global:
+	gnutls_x509_spki_get_rsa_oaep_params;
+	gnutls_x509_spki_set_rsa_oaep_params;
+ local:
+	*;
+} GNUTLS_3_8_2;
+
+GNUTLS_3_9_1
+{
+ global:
+	gnutls_ech_enable;
+	gnutls_ech_set1_config;
+	gnutls_ech_get_status;
+	gnutls_ech_add1_key;
+	gnutls_ech_init_keys_vault;
+	gnutls_ech_deinit_keys_vault;
+ local:
+	*;
+} GNUTLS_3_8_4;
+
 GNUTLS_FIPS140_3_4 {
   global:
 	gnutls_cipher_self_test;

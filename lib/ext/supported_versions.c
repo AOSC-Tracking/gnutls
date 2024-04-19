@@ -27,8 +27,8 @@
 #include "gnutls_int.h"
 #include "errors.h"
 #include "num.h"
-#include <hello_ext.h>
-#include <ext/supported_versions.h>
+#include "hello_ext.h"
+#include "ext/supported_versions.h"
 #include "handshake.h"
 
 static int supported_versions_recv_params(gnutls_session_t session,
@@ -121,18 +121,20 @@ static int supported_versions_recv_params(gnutls_session_t session,
 
 		session->security_parameters.pversion = cli_vers;
 
-		_gnutls_handshake_log("EXT[%p]: Negotiated version: %d.%d\n",
-				      session, (int)cli_vers->major,
-				      (int)cli_vers->minor);
+		/* NOTE: moved into handshake.c:read_client_hello */
 
-		if (old_vers != cli_vers) {
-			/* regenerate the random value to set
-			 * downgrade sentinel if necessary
-			 */
-			ret = _gnutls_gen_server_random(session, cli_vers->id);
-			if (ret < 0)
-				return gnutls_assert_val(ret);
-		}
+		/* _gnutls_handshake_log("EXT[%p]: Negotiated version: %d.%d\n", */
+		/* 		      session, (int)cli_vers->major, */
+		/* 		      (int)cli_vers->minor); */
+
+		/* if (old_vers != cli_vers) { */
+		/* 	/1* regenerate the random value to set */
+		/* 	 * downgrade sentinel if necessary */
+		/* 	 *1/ */
+		/* 	ret = _gnutls_gen_server_random(session, cli_vers->id); */
+		/* 	if (ret < 0) */
+		/* 		return gnutls_assert_val(ret); */
+		/* } */
 
 		return 0;
 	} else { /* client */

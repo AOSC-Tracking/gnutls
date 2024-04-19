@@ -5,7 +5,120 @@ Copyright (C) 2000-2016 Free Software Foundation, Inc.
 Copyright (C) 2013-2019 Nikos Mavrogiannopoulos
 See the end for copying conditions.
 
-* Version 3.8.1 (unreleased)
+* Version 3.8.5 (released 2024-04-04)
+
+** libgnutls: Due to majority of usages and implementations of
+   RSA decryption with PKCS#1 v1.5 padding being incorrect,
+   leaving them vulnerable to Marvin attack, the RSAES-PKCS1-v1_5
+   is being deprecated (encryption and decryption) and will be
+   disabled in the future. A new option `allow-rsa-pkcs1-encrypt`
+   has been added into the system-wide library configuration which
+   allows to enable/disable the RSAES-PKCS1-v1_5. Currently, the
+   RSAES-PKCS1-v1_5 is enabled by default.
+
+** libgnutls: Added support for RIPEMD160 and PBES1-DES-SHA1 for
+   backward compatibility with GCR.
+
+** libgnutls: A couple of memory related issues have been fixed in RSA PKCS#1
+   v1.5 decryption error handling and deterministic ECDSA with earlier
+   versions of GMP.  These were a regression introduced in the 3.8.4
+   release. See #1535 and !1827.
+
+** build: Fixed a bug where building gnutls statically failed due
+   to a duplicate definition of nettle_rsa_compute_root_tr().
+
+** API and ABI modifications:
+GNUTLS_PKCS_PBES1_DES_SHA1: New enum member of gnutls_pkcs_encrypt_flags_t
+
+* Version 3.8.4 (released 2024-03-18)
+
+** libgnutls: RSA-OAEP encryption scheme is now supported
+   To use it with an unrestricted RSA private key, one would need to
+   initialize a gnutls_x509_spki_t object with necessary parameters
+   for RSA-OAEP and attach it to the private key. It is also possible
+   to import restricted private keys if they are stored in PKCS#8
+   format.
+
+** libgnutls: Fix side-channel in the deterministic ECDSA.
+   Reported by George Pantelakis (#1516).
+   [GNUTLS-SA-2023-12-04, CVSS: medium] [CVE-2024-28834]
+
+** libgnutls: Fixed a bug where certtool crashed when verifying a certificate
+   chain with more than 16 certificates. Reported by William Woodruff (#1525)
+   and yixiangzhike (#1527).
+   [GNUTLS-SA-2024-01-23, CVSS: medium] [CVE-2024-28835]
+
+** libgnutls: Compression libraries are now loaded dynamically as needed
+   instead of all being loaded during gnutls library initialization.
+   As a result, the library initialization should be faster.
+
+** build: The gnutls library can now be linked with the static library
+   of GMP.  Note that in order for this to work libgmp.a needs to be
+   compiled with -fPIC and libhogweed in Nettle also has to be linked
+   to the static library of GMP.  This can be used to prevent custom
+   memory allocators from being overriden by other applications.
+
+** API and ABI modifications:
+gnutls_x509_spki_get_rsa_oaep_params: New function.
+gnutls_x509_spki_set_rsa_oaep_params: New function.
+GNUTLS_PK_RSA_OAEP: New enum member of gnutls_pk_algorithm_t.
+
+* Version 3.8.3 (released 2024-01-16)
+
+** libgnutls: Fix more timing side-channel inside RSA-PSK key exchange
+   [GNUTLS-SA-2024-01-14, CVSS: medium] [CVE-2024-0553]
+
+** libgnutls: Fix assertion failure when verifying a certificate chain with a
+   cycle of cross signatures
+   [GNUTLS-SA-2024-01-09, CVSS: medium] [CVE-2024-0567]
+
+** libgnutls: Fix regression in handling Ed25519 keys stored in PKCS#11 token
+   certtool was unable to handle Ed25519 keys generated on PKCS#11
+   with pkcs11-tool (OpenSC). This is a regression introduced in 3.8.2.
+
+** API and ABI modifications:
+No changes since last version.
+
+* Version 3.8.2 (released 2023-11-14)
+
+** libgnutls: Fix timing side-channel inside RSA-PSK key exchange.
+   [GNUTLS-SA-2023-10-23, CVSS: medium] [CVE-2023-5981]
+
+** libgnutls: Add API functions to perform ECDH and DH key agreement
+   The functionality has been there for a long time though they were
+   not available as part of the public API.  This enables applications
+   to implement custom protocols leveraging non-interactive key
+   agreement with ECDH and DH.
+
+** libgnutls: Added support for AES-GCM-SIV ciphers (RFC 8452)
+   The new algorithms GNUTLS_CIPHER_AES_128_SIV_GCM and
+   GNUTLS_CIPHER_AES_256_SIV_GCM have been added to be used through
+   the AEAD interface.  Note that, unlike
+   GNUTLS_CIPHER_AES_{128,256}_SIV_GCM, the authentication tag is
+   appended to the ciphertext, not prepended.
+
+** libgnutls: transparent KTLS support is extended to FreeBSD kernel
+   The kernel TLS feature can now be enabled on FreeBSD as well as
+   Linux when compiled with the --enable-ktls configure option.
+
+** gnutls-cli: New option --starttls-name
+   Depending on deployment, application protocols such as XMPP may
+   require a different origin address than the external address to be
+   presented prior to STARTTLS negotiation.  The --starttls-name can
+   be used to specify specify the addresses separately.
+
+** API and ABI modifications:
+gnutls_pubkey_import_dh_raw: New function
+gnutls_privkey_import_dh_raw: New function
+gnutls_pubkey_export_dh_raw: New function
+gnutls_privkey_export_dh_raw: New function
+gnutls_x509_privkey_import_dh_raw: New function
+gnutls_privkey_derive_secret: New function
+GNUTLS_KEYGEN_DH: New enum member of gnutls_keygen_types_t
+GNUTLS_CIPHER_AES_128_SIV_GCM: Added
+GNUTLS_CIPHER_AES_256_SIV_GCM: Added
+
+* Version 3.8.1 (released 2023-08-03)
 
 ** libgnutls: ClientHello extensions are randomized by default
    To make fingerprinting harder, TLS extensions in ClientHello
@@ -19,6 +132,23 @@ See the end for copying conditions.
    (TLS 1.2 and TLS 1.3) in a secure manner. To use, the application
    needs to set up a callback that formats the PSK identity using
    gnutls_psk_format_imported_identity().
+
+** libgnutls: %GNUTLS_NO_EXTENSIONS has been renamed to
+   %GNUTLS_NO_DEFAULT_EXTENSIONS.
+
+** libgnutls: Add additional PBKDF limit checks in FIPS mode as
+   defined in SP 800-132. Minimum salt length is 128 bits and
+   minimum iterations bound is 1000 for PBKDF in FIPS mode.
+
+** libgnutls: Add a mechanism to control whether to enforce extended
+   master secret (RFC 7627). FIPS 140-3 mandates the use of TLS
+   session hash (extended master secret, EMS) in TLS 1.2. To enforce
+   this, a new priority keyword %FORCE_SESSION_HASH is added and if
+   it is set and EMS is not set, the peer aborts the connection. This
+   behavior is the default in FIPS mode, though it can be overridden
+   through the configuration file with the "tls-session-hash" option.
+   In either case non-EMS PRF is reported as a non-approved operation
+   through the FIPS service indicator.
 
 ** New option --attime to specify current time.
    To make testing with different timestamp to the system easier, the
@@ -3025,7 +3155,7 @@ response corresponds to the given certificate.
 
 ** libgnutls: In client side gnutls_init() enables the session ticket and
 OCSP certificate status request extensions by default. The flag
-GNUTLS_NO_DEFAULT_EXTENSIONS can be used to prevent that.
+GNUTLS_NO_EXTENSIONS can be used to prevent that.
 
 ** libgnutls: Several updates in the OpenPGP code. The generating code
 is fully RFC6091 compliant and RFC5081 support is only supported in client

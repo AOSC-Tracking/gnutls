@@ -78,7 +78,7 @@ EXTRA_DIST = suppressions.valgrind eagain-common.h cert-common.h test-chains.h \
 	testpkcs11-certs/ca.key testpkcs11-certs/client.crt testpkcs11-certs/client-tmpl testpkcs11-certs/server.key \
 	crt_type-neg-common.c \
 	system-override-default-priority-string.bad.config system-override-default-priority-string.none.config system-override-default-priority-string.only-tls13.config system-override-session-hash.sh \
-	client-secrets.h server-secrets.h
+	client-secrets.h server-secrets.h dh-compute.h
 
 AM_CFLAGS = $(WARN_CFLAGS) $(WERROR_CFLAGS)
 AM_CPPFLAGS = \
@@ -181,7 +181,8 @@ ctests += mini-record-2 simple gnutls_hmac_fast set_pkcs12_cred cert certuniquei
 	 tls12-rehandshake-cert-auto tls12-rehandshake-set-prio \
 	 mini-chain-unsorted x509-verify-duplicate x509-verify-with-crl mini-dtls-mtu privkey-verify-broken \
 	 mini-dtls-record-asym key-import-export priority-set priority-set2 \
-	 pubkey-import-export sign-is-secure spki spki-abstract rsa-rsa-pss \
+	 pubkey-import-export sign-is-secure spki spki-abstract \
+	 rsa-rsa-oaep rsa-rsa-pss \
 	 mini-dtls-fork dtls-pthread mini-key-material x509cert-invalid \
 	 tls-ext-register tls-supplemental mini-dtls0-9 duplicate-extensions \
 	 record-retvals mini-server-name tls-etm tls-force-etm x509-cert-callback alerts \
@@ -235,7 +236,7 @@ ctests += mini-record-2 simple gnutls_hmac_fast set_pkcs12_cred cert certuniquei
 	 x509cert-dntypes id-on-xmppAddr tls13-compat-mode ciphersuite-name \
 	 x509-upnconstraint xts-key-check cipher-padding pkcs7-verify-double-free \
 	 fips-rsa-sizes tls12-rehandshake-ticket pathbuf tls-force-ems \
-	 psk-importer
+	 psk-importer privkey-derive dh-compute2 ecdh-compute2
 
 ctests += tls-channel-binding
 
@@ -555,6 +556,11 @@ dist_check_SCRIPTS += system-override-sig-allowlist.sh \
 	protocol-set-allowlist.sh
 indirect_tests += system-override-curves-allowlist
 indirect_tests += protocol-set-allowlist
+
+dist_check_SCRIPTS += system-override-allow-rsa-pkcs1-encrypt.sh
+indirect_tests += rsaes-pkcs1-v1_5
+rsaes_pkcs1_v1_5_SOURCES = rsaes-pkcs1-v1_5.c
+rsaes_pkcs1_v1_5_LDADD = $(COMMON_GNUTLS_LDADD)
 endif
 
 dist_check_SCRIPTS += gnutls-cli-self-signed.sh gnutls-cli-invalid-crl.sh gnutls-cli-rawpk.sh
@@ -562,7 +568,7 @@ dist_check_SCRIPTS += gnutls-cli-self-signed.sh gnutls-cli-invalid-crl.sh gnutls
 dist_check_SCRIPTS += dh-fips-approved.sh
 
 if ENABLE_PKCS11
-dist_check_SCRIPTS += p11-kit-trust.sh testpkcs11.sh certtool-pkcs11.sh
+dist_check_SCRIPTS += p11-kit-trust.sh testpkcs11.sh certtool-pkcs11.sh pkcs11-tool.sh
 
 if HAVE_PKCS11_TRUST_STORE
 if P11KIT_0_23_11_API

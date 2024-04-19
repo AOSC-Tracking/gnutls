@@ -158,7 +158,7 @@ typedef struct hello_ext_entry_st {
 
 /* Checks if the extension @id provided has been requested
  * by us (in client side).In server side it checks whether this
- * extension was advertized by the client.
+ * extension was advertised by the client.
  *
  * It returns non-zero for true, otherwise zero.
  */
@@ -169,6 +169,12 @@ inline static unsigned _gnutls_hello_ext_is_present(gnutls_session_t session,
 		return 1;
 
 	return 0;
+}
+
+inline static void _gnutls_hello_ext_allow_reuse(gnutls_session_t session,
+						 extensions_t id)
+{
+	session->internals.used_exts &= ~((ext_track_t)1 << id);
 }
 
 /* Adds the extension we want to send in the extensions list.

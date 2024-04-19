@@ -29,25 +29,25 @@
 
 #include "gnutls_int.h"
 #include "errors.h"
-#include <auth.h>
-#include <num.h>
-#include <datum.h>
-#include <db.h>
-#include <record.h>
-#include <handshake.h>
-#include <dh.h>
-#include <buffers.h>
-#include <mbuffers.h>
-#include <state.h>
-#include <constate.h>
-#include <auth/cert.h>
-#include <auth/anon.h>
-#include <auth/psk.h>
-#include <algorithms.h>
-#include <hello_ext.h>
-#include <system.h>
-#include <random.h>
-#include <fips.h>
+#include "auth.h"
+#include "num.h"
+#include "datum.h"
+#include "db.h"
+#include "record.h"
+#include "handshake.h"
+#include "dh.h"
+#include "buffers.h"
+#include "mbuffers.h"
+#include "state.h"
+#include "constate.h"
+#include "auth/cert.h"
+#include "auth/anon.h"
+#include "auth/psk.h"
+#include "algorithms.h"
+#include "hello_ext.h"
+#include "system.h"
+#include "random.h"
+#include "fips.h"
 #include <intprops.h>
 #include <gnutls/dtls.h>
 #include "dtls.h"
@@ -55,6 +55,10 @@
 #include "ext/cert_types.h"
 #include "locks.h"
 #include "kx.h"
+
+#ifdef ENABLE_ECH
+#include "ext/ech_utils.h"
+#endif
 
 /* to be used by supplemental data support to disable TLS1.3
  * when supplemental data have been globally registered */
@@ -724,6 +728,36 @@ int gnutls_init(gnutls_session_t *session, unsigned int flags)
 #endif
 	}
 
+	(*session)->internals.ech_enabled = false;
+#ifdef ENABLE_ECH
+	/* TODO: Review */
+	(*session)->internals.ech.retry_configs.data = NULL;
+	(*session)->internals.ech.shared_secret = NULL;
+	(*session)->internals.ech.config = NULL;
+	(*session)->internals.ech.hpke_suite = NULL;
+	(*session)->internals.ech.public_name.data = NULL;
+	(*session)->internals.ech.public_name.size = 0;
+
+	(*session)->internals.ech.accepted = false;
+	if (!IS_SERVER((*session))) {
+		/* Allow test cases to pass */
+		(*session)->internals.ech.greased = true;
+		for (unsigned int i = 0; i < MAX_EXT_TYPES; i++) {
+			_gnutls_buffer_init(
+				&(*session)->internals.sext_data[i]);
+		}
+	} else {
+		(*session)->internals.ech.greased = false;
+		(*session)->internals.ech.backend = false;
+
+		/* TODO: may be applicaton can call this api */
+		ret = gnutls_ech_init_keys_vault(*session);
+		if (ret < 0) {
+			return gnutls_assert_val(ret);
+		}
+	}
+#endif
+
 	/* session tickets in server side are enabled by setting a key */
 	if (flags & GNUTLS_SERVER)
 		flags |= GNUTLS_NO_TICKETS;
@@ -826,6 +860,28 @@ void gnutls_deinit(gnutls_session_t session)
 	gnutls_memset(&session->key.initial_stek, 0, TICKET_MASTER_KEY_SIZE);
 	_gnutls_memory_mark_undefined(session->key.initial_stek,
 				      TICKET_MASTER_KEY_SIZE);
+#ifdef ENABLE_ECH
+	gnutls_free(session->internals.ech.shared_secret);
+	gnutls_free(session->internals.ech.hpke_suite);
+	_gnutls_free_datum(&session->internals.ech.public_name);
+	_gnutls_free_datum(&session->internals.ech.retry_configs);
+
+	if (!IS_SERVER(session) && session->internals.ech.config) {
+		_gnutls_ech_deinit_config(session->internals.ech.config);
+	}
+
+	for (i = 0; i < MAX_EXT_TYPES; i++) {
+		_gnutls_buffer_clear(&session->internals.sext_data[i]);
+	}
+
+	/* deinit server ech key and corresponding ech configs */
+	/* TODO: may be application can do this */
+	if (IS_SERVER(session))
+		gnutls_ech_deinit_keys_vault(session);
+
+	_gnutls_free_datum(&session->internals.ech.enc);
+	_gnutls_buffer_clear(&session->internals.ech.client_hello_inner);
+#endif
 
 	gnutls_mutex_deinit(&session->internals.post_negotiation_lock);
 	gnutls_mutex_deinit(&session->internals.epoch_lock);

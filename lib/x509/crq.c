@@ -28,16 +28,16 @@
 
 #include "gnutls_int.h"
 
-#include <datum.h>
-#include <global.h>
+#include "datum.h"
+#include "global.h"
 #include "errors.h"
-#include <common.h>
-#include <x509.h>
-#include <x509_b64.h>
+#include "common.h"
+#include "x509.h"
+#include "x509_b64.h"
 #include <gnutls/x509-ext.h>
 #include "x509_int.h"
 #include <libtasn1.h>
-#include <pk.h>
+#include "pk.h"
 #include "attributes.h"
 
 /**
@@ -729,7 +729,6 @@ int gnutls_x509_crq_set_key_rsa_raw(gnutls_x509_crq_t crq,
 				    const gnutls_datum_t *e)
 {
 	int result, ret;
-	size_t siz = 0;
 	gnutls_pk_params_st temp_params;
 
 	gnutls_pk_params_init(&temp_params);
@@ -741,15 +740,15 @@ int gnutls_x509_crq_set_key_rsa_raw(gnutls_x509_crq_t crq,
 
 	memset(&temp_params, 0, sizeof(temp_params));
 
-	siz = m->size;
-	if (_gnutls_mpi_init_scan_nz(&temp_params.params[0], m->data, siz)) {
+	if (_gnutls_mpi_init_scan_nz(&temp_params.params[0], m->data,
+				     m->size)) {
 		gnutls_assert();
 		ret = GNUTLS_E_MPI_SCAN_FAILED;
 		goto error;
 	}
 
-	siz = e->size;
-	if (_gnutls_mpi_init_scan_nz(&temp_params.params[1], e->data, siz)) {
+	if (_gnutls_mpi_init_scan_nz(&temp_params.params[1], e->data,
+				     e->size)) {
 		gnutls_assert();
 		ret = GNUTLS_E_MPI_SCAN_FAILED;
 		goto error;
@@ -2881,6 +2880,8 @@ int gnutls_x509_crq_set_spki(gnutls_x509_crq_t crq,
 		return GNUTLS_E_INVALID_REQUEST;
 	}
 
+	memset(&tpki, 0, sizeof(gnutls_x509_spki_st));
+
 	ret = _gnutls_x509_crq_get_mpis(crq, &params);
 	if (ret < 0) {
 		gnutls_assert();
@@ -2905,8 +2906,6 @@ int gnutls_x509_crq_set_spki(gnutls_x509_crq_t crq,
 		ret = GNUTLS_E_INVALID_REQUEST;
 		goto cleanup;
 	}
-
-	memset(&tpki, 0, sizeof(gnutls_x509_spki_st));
 
 	if (crq_pk == GNUTLS_PK_RSA) {
 		const mac_entry_st *me;
@@ -2943,7 +2942,11 @@ int gnutls_x509_crq_set_spki(gnutls_x509_crq_t crq,
 		tpki.rsa_pss_dig = spki->rsa_pss_dig;
 	}
 
-	memcpy(&params.spki, &tpki, sizeof(tpki));
+	ret = _gnutls_x509_spki_copy(&params.spki, &tpki);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
 	ret = _gnutls_x509_check_pubkey_params(&params);
 	if (ret < 0) {
 		gnutls_assert();
@@ -2963,5 +2966,6 @@ int gnutls_x509_crq_set_spki(gnutls_x509_crq_t crq,
 	ret = 0;
 cleanup:
 	gnutls_pk_params_release(&params);
+	_gnutls_x509_spki_clear(&tpki);
 	return ret;
 }

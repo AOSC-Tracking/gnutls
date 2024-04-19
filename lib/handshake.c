@@ -41,24 +41,28 @@
 #include "supplemental.h"
 #include "auth.h"
 #include "sslv2_compat.h"
-#include <auth/cert.h>
+#include "auth/cert.h"
 #include "constate.h"
-#include <record.h>
-#include <state.h>
-#include <ext/pre_shared_key.h>
-#include <ext/srp.h>
-#include <ext/session_ticket.h>
-#include <ext/status_request.h>
-#include <ext/safe_renegotiation.h>
-#include <auth/anon.h> /* for gnutls_anon_server_credentials_t */
-#include <auth/psk.h> /* for gnutls_psk_server_credentials_t */
-#include <random.h>
-#include <dtls.h>
+#include "record.h"
+#include "state.h"
+#include "ext/pre_shared_key.h"
+#include "ext/srp.h"
+#include "ext/session_ticket.h"
+#include "ext/status_request.h"
+#include "ext/safe_renegotiation.h"
+#include "auth/anon.h" /* for gnutls_anon_server_credentials_t */
+#include "auth/psk.h" /* for gnutls_psk_server_credentials_t */
+#include "random.h"
+#include "dtls.h"
 #include "secrets.h"
 #include "tls13/early_data.h"
 #include "tls13/session_ticket.h"
 #include "locks.h"
 #include "system/ktls.h"
+
+#ifdef ENABLE_ECH
+#include "ext/ech_internals.h"
+#endif
 
 static int check_if_null_comp_present(gnutls_session_t session, uint8_t *data,
 				      int datalen);
@@ -147,6 +151,47 @@ int _gnutls13_handshake_hash_buffers_synth(gnutls_session_t session,
 
 	return 0;
 }
+
+#ifdef ENABLE_ECH
+/* Replace clientHelloInner handshake message buffer, as per above */
+int _gnutls13_ech_handshake_hash_buffers_inner_synth(gnutls_session_t session,
+						     const mac_entry_st *prf,
+						     unsigned client)
+{
+	int ret;
+	uint8_t hdata[4 + MAX_HASH_SIZE];
+	size_t length;
+
+	if (client)
+		length =
+			session->internals.handshake_hash_buffer_inner_prev_len;
+	else
+		return 0;
+
+	/* calculate hash */
+	hdata[0] = 254;
+	_gnutls_write_uint24(prf->output_size, &hdata[1]);
+
+	ret = gnutls_hash_fast(
+		(gnutls_digest_algorithm_t)prf->id,
+		session->internals.handshake_hash_buffer_inner.data, length,
+		hdata + 4);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	session->internals.handshake_hash_buffer_inner.length = 0;
+
+	ret = _gnutls_buffer_append_data(
+		&session->internals.handshake_hash_buffer_inner, hdata,
+		prf->output_size + 4);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	session->internals.handshake_hash_buffer_inner_prev_len =
+		prf->output_size + 4;
+	return 0;
+}
+#endif
 
 /* this will copy the required values for resuming to
  * internals, and to security_parameters.
@@ -460,7 +505,7 @@ int _gnutls_negotiate_version(gnutls_session_t session, uint8_t major,
 	const version_entry_st *aversion = nversion_to_entry(major, minor);
 
 	/* if we do not support that version, unless that version is TLS 1.2;
-	 * TLS 1.2 is handled separately because it is always advertized under TLS 1.3 or later */
+	 * TLS 1.2 is handled separately because it is always advertised under TLS 1.3 or later */
 	if (aversion == NULL ||
 	    _gnutls_nversion_is_supported(session, major, minor) == 0) {
 		if (aversion && aversion->id == GNUTLS_TLS1_2) {
@@ -628,7 +673,7 @@ static int read_client_hello(gnutls_session_t session, uint8_t *data,
 	int len = datalen;
 	uint8_t major, minor;
 	uint8_t *suite_ptr, *comp_ptr, *session_id, *ext_ptr;
-	const version_entry_st *vers;
+	const version_entry_st *vers, *max_vers;
 
 	DECR_LEN(len, 2);
 	_gnutls_handshake_log("HSK[%p]: Client's version: %d.%d\n", session,
@@ -721,6 +766,26 @@ static int read_client_hello(gnutls_session_t session, uint8_t *data,
 					     ext_size);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
+
+	max_vers = _gnutls_version_max(session);
+	if (max_vers && max_vers->tls13_sem) {
+		const version_entry_st *old_vers = vers;
+		vers = get_version(session);
+
+		/* NOTE: Moved from supported_versions.c */
+		_gnutls_handshake_log("EXT[%p]: Negotiated version: %d.%d\n",
+				      session, (int)vers->major,
+				      (int)vers->minor);
+
+		if (old_vers != vers) {
+			/* regenerate the random value to set
+			 * downgrade sentinel if necessary
+			 */
+			ret = _gnutls_gen_server_random(session, vers->id);
+			if (ret < 0)
+				return gnutls_assert_val(ret);
+		}
+	}
 
 	ret = _gnutls_parse_hello_extensions(session,
 					     GNUTLS_EXT_FLAG_CLIENT_HELLO,
@@ -1336,6 +1401,8 @@ int _gnutls_send_handshake2(gnutls_session_t session, mbuffer_st *bufel,
 
 	/* Here we keep the handshake messages in order to hash them...
 	 */
+	session->internals.handshake_hash_buffer_prev_len =
+		session->internals.handshake_hash_buffer.length;
 	if (!IS_ASYNC(type, vers)) {
 		if ((ret = handshake_hash_add_sent(session, type, data,
 						   datasize)) < 0) {
@@ -1355,6 +1422,35 @@ int _gnutls_send_handshake2(gnutls_session_t session, mbuffer_st *bufel,
 				return ret;
 			}
 		}
+
+#ifdef ENABLE_ECH
+		/* update server random with ech accept confirmation */
+		if (IS_ECH && type == GNUTLS_HANDSHAKE_SERVER_HELLO &&
+		    !session->internals.ech.greased) {
+			/* this update server random in both handshake_hash_buffer
+			   & server_hello */
+			ret = _gnutls_ech_update_server_random(session, data,
+							       datasize);
+			if (ret < 0) {
+				_mbuffer_xfree(&bufel);
+				gnutls_assert();
+				return ret;
+			}
+		}
+
+		/* TODO: Consider Split topology */
+		/* update ECH extension with hrr accept confirmation */
+		if (IS_ECH && type == GNUTLS_HANDSHAKE_HELLO_RETRY_REQUEST &&
+		    session->internals.ech.accepted &&
+		    session->internals.ech.backend) {
+			ret = _gnutls_ech_update_ech_payload(session, data,
+							     datasize);
+			if (ret < 0) {
+				_mbuffer_xfree(&bufel);
+				return gnutls_assert_val(ret);
+			}
+		}
+#endif
 	}
 
 	ret = _gnutls_call_hook_func(session, type, GNUTLS_HOOK_PRE, 0,
@@ -1478,6 +1574,40 @@ static int handshake_hash_add_recvd(gnutls_session_t session,
 
 	CHECK_SIZE(header_size + datalen);
 
+#ifdef ENABLE_ECH
+	if (!IS_SERVER(session) && session->internals.ech_enabled &&
+	    !session->internals.ech.greased) {
+		// TODO: Add accepted flag, or just add srv hello and HRR buffer
+
+		session->internals.handshake_hash_buffer_inner_prev_len =
+			session->internals.handshake_hash_buffer_inner.length;
+
+		if (vers->id != GNUTLS_DTLS0_9) {
+			ret = _gnutls_buffer_append_data(
+				&session->internals.handshake_hash_buffer_inner,
+				header, header_size);
+			if (ret < 0)
+				return gnutls_assert_val(ret);
+		}
+		if (datalen > 0) {
+			ret = _gnutls_buffer_append_data(
+				&session->internals.handshake_hash_buffer_inner,
+				dataptr, datalen);
+			if (ret < 0)
+				return gnutls_assert_val(ret);
+		}
+
+		/* save the size until client KX. That is because the TLS
+	 * session hash is calculated up to this message.
+	 */
+		if (recv_type == GNUTLS_HANDSHAKE_CLIENT_HELLO)
+			session->internals
+				.handshake_hash_buffer_inner_client_hello_len =
+				session->internals.handshake_hash_buffer_inner
+					.length;
+	}
+#endif
+
 	session->internals.handshake_hash_buffer_prev_len =
 		session->internals.handshake_hash_buffer.length;
 
@@ -1516,6 +1646,55 @@ static int handshake_hash_add_recvd(gnutls_session_t session,
 
 	return 0;
 }
+
+#ifdef ENABLE_ECH
+/* ECH: this function update the handhshake data buffer with CHInner */
+static void ech_update_hsk_data(gnutls_session_t session,
+				handshake_buffer_st *hsk)
+{
+	/* clear previous hsk.data buffer */
+	_gnutls_buffer_clear(&hsk->data);
+
+	hsk->data = session->internals.ech.client_hello_inner;
+	hsk->length = hsk->data.length;
+
+	_gnutls_write_uint24(hsk->data.length, hsk->header + 1);
+	/* Avoid double free */
+	_gnutls_buffer_init(&session->internals.ech.client_hello_inner);
+}
+
+static int
+ech_client_update_hsk_hash_buffer(gnutls_session_t session,
+				  gnutls_handshake_description_t type)
+{
+	int ret = 0;
+	_gnutls_buffer_clear(&session->internals.handshake_hash_buffer);
+	session->internals.handshake_hash_buffer =
+		session->internals.handshake_hash_buffer_inner;
+
+	session->internals.handshake_hash_buffer_client_hello_len =
+		session->internals.handshake_hash_buffer_inner_client_hello_len;
+
+	session->internals.handshake_hash_buffer_prev_len =
+		session->internals.handshake_hash_buffer_inner_prev_len;
+
+	_gnutls_buffer_init(&session->internals.handshake_hash_buffer_inner);
+	if (type == GNUTLS_HANDSHAKE_HELLO_RETRY_REQUEST) {
+		ret = _gnutls_buffer_append_data(
+			&session->internals.handshake_hash_buffer_inner,
+			session->internals.handshake_hash_buffer.data,
+			session->internals.handshake_hash_buffer.length);
+		if (ret < 0)
+			return gnutls_assert_val(ret);
+	}
+
+	/* update client random to CHInner */
+	memcpy(session->security_parameters.client_random,
+	       session->security_parameters.client_inner_random,
+	       GNUTLS_RANDOM_SIZE);
+	return 0;
+}
+#endif
 
 /* This function will store the handshake message we sent.
  */
@@ -1602,6 +1781,27 @@ int _gnutls_recv_handshake(gnutls_session_t session,
 		goto cleanup;
 	}
 
+#ifdef ENABLE_ECH
+	if (IS_ECH && hsk.htype == GNUTLS_HANDSHAKE_CLIENT_HELLO) {
+		ret = _gnutls_ext_set_full_client_hello(session, &hsk);
+		if (ret < 0) {
+			gnutls_assert();
+			goto cleanup;
+		}
+
+		ret = _gnutls_ech_preprocess_client_hello(session, &hsk.data);
+		if (ret < 0) {
+			gnutls_assert();
+			goto cleanup;
+		}
+
+		/* if preprocessing successful, go with ClientHelloInner */
+		if (IS_ECH && !session->internals.ech.greased) {
+			ech_update_hsk_data(session, &hsk);
+		}
+	}
+#endif
+
 	ret = handshake_hash_add_recvd(session, hsk.rtype, hsk.header,
 				       hsk.header_size, hsk.data.data,
 				       hsk.data.length);
@@ -1627,16 +1827,17 @@ int _gnutls_recv_handshake(gnutls_session_t session,
 		{
 			/* Reference the full ClientHello in case an extension needs it */
 			ret = _gnutls_ext_set_full_client_hello(session, &hsk);
-			if (ret < 0)
-				return gnutls_assert_val(ret);
+			if (ret < 0) {
+				gnutls_assert();
+				goto cleanup;
+			}
 
 			ret = read_client_hello(session, hsk.data.data,
 						hsk.data.length);
-		}
-
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
+			if (ret < 0) {
+				gnutls_assert();
+				goto cleanup;
+			}
 		}
 
 		break;
@@ -1655,6 +1856,41 @@ int _gnutls_recv_handshake(gnutls_session_t session,
 			goto cleanup;
 		}
 
+#ifdef ENABLE_ECH
+		// TODO: REVIEW && PUT IT TOGETHER WHILE CHECKING ACCEPTANCE [HRR]
+		/* determine ech acceptance if ech is enabled and not greased yet */
+		if (IS_ECH) {
+			if (session->internals.ech.accepted) {
+				/* update handshake_hash_buffer to CHInner */
+				ret = ech_client_update_hsk_hash_buffer(
+					session, hsk.htype);
+				if (ret < 0) {
+					gnutls_assert();
+					goto cleanup;
+				}
+			} else {
+				/* TODO: ALERT NOT IN PLACE */
+				/* ret = gnutls_alert_send(session, 1, GNUTLS_A_ECH_REQUIRED); */
+				/* if(ret < 0){ */
+				/* 	gnutls_assert(); */
+				/* 	goto cleanup; */
+				/* } */
+				/*TODO: check if, set the server to ech public name */
+				/* const char *name = session->internals.ech */
+				/* 			   .config->public_name; */
+				/* ret = gnutls_server_name_set(session, */
+				/* 			     GNUTLS_NAME_DNS, */
+				/* 			     name, */
+				/* 			     strlen(name)); */
+				/* if (ret < 0) { */
+				/* 	gnutls_assert(); */
+				/* 	goto cleanup; */
+				/* } */
+				_gnutls_debug_log(
+					"\033[1;31mECH: Acceptance denied by server\033[0m\n");
+			}
+		}
+#endif
 		break;
 	case GNUTLS_HANDSHAKE_HELLO_VERIFY_REQUEST:
 		if (IS_SERVER(session)) {
@@ -1698,6 +1934,26 @@ int _gnutls_recv_handshake(gnutls_session_t session,
 				gnutls_assert();
 				goto cleanup;
 			}
+
+#ifdef ENABLE_ECH
+			/* check ech HRR acceptance */
+			if (IS_ECH) {
+				ret = _gnutls_ech_check_hrr_acceptance(session);
+				if (ret < 0) {
+					gnutls_assert();
+					goto cleanup;
+				}
+
+				if (session->internals.ech.accepted) {
+					ret = ech_client_update_hsk_hash_buffer(
+						session, hsk.htype);
+					if (ret < 0) {
+						gnutls_assert();
+						goto cleanup;
+					}
+				}
+			}
+#endif
 
 			/* Signal our caller we have received a retry request
 				   and ClientHello needs to be sent again. */
@@ -1959,6 +2215,8 @@ static int read_server_hello(gnutls_session_t session, uint8_t *data,
 	comp_pos = &data[pos];
 	pos++;
 
+	_gnutls_ext_set_extensions_offset(session, pos);
+
 	/* parse extensions to figure version */
 	ret = _gnutls_parse_hello_extensions(
 		session,
@@ -2020,6 +2278,14 @@ static int read_server_hello(gnutls_session_t session, uint8_t *data,
 		gnutls_assert();
 		return ret;
 	}
+
+#ifdef ENABLE_ECH
+	if (IS_ECH && !session->internals.ech.greased) {
+		ret = _gnutls_ech_check_acceptance(session);
+		if (ret < 0)
+			return gnutls_assert_val(ret);
+	}
+#endif
 
 	if (session->internals.hsk_flags & HSK_HRR_RECEIVED) {
 		/* check if ciphersuite matches */
@@ -2206,7 +2472,7 @@ static int send_client_hello(gnutls_session_t session, int again)
 		/* if we are replying to an HRR the version is already negotiated */
 		if (!(session->internals.hsk_flags & HSK_HRR_RECEIVED) ||
 		    !get_version(session)) {
-			/* Set the version we advertized as maximum
+			/* Set the version we advertised as maximum
 			 * (RSA uses it). */
 			set_adv_version(session, hver->major, hver->minor);
 			if (_gnutls_set_current_version(session, hver->id) <
@@ -2337,6 +2603,21 @@ static int send_client_hello(gnutls_session_t session, int again)
 				type = GNUTLS_EXT_MANDATORY;
 			}
 
+#ifdef ENABLE_ECH
+			if (IS_ECH) {
+				_gnutls_handshake_log(
+					"\033[1;32mEXT[%p]: Generating extensions for clientHelloOuter\033[0m\n",
+					session);
+
+				if (max_ver->id < GNUTLS_TLS1_3 ||
+				    (max_ver->id >= GNUTLS_DTLS_VERSION_MIN))
+					session->internals.ech.greased = true;
+
+				/* IMP: change it to ECH_OUTER to generate outer exts */
+				session->internals.ech.gen_ext = ECH_OUTER;
+			}
+#endif
+
 			ret = _gnutls_gen_hello_extensions(
 				session, &extdata, GNUTLS_EXT_FLAG_CLIENT_HELLO,
 				type);
@@ -2344,6 +2625,12 @@ static int send_client_hello(gnutls_session_t session, int again)
 				gnutls_assert();
 				goto cleanup;
 			}
+#ifdef ENABLE_ECH
+			if (IS_ECH)
+				_gnutls_handshake_log(
+					"\033[1;32mEXT[%p]: Successfully generated extensions for clientHelloOuter\033[0m\n",
+					session);
+#endif
 		}
 
 		bufel = _gnutls_buffer_to_mbuffer(&extdata);

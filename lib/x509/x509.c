@@ -25,17 +25,17 @@
  */
 
 #include "gnutls_int.h"
-#include <datum.h>
-#include <global.h>
+#include "datum.h"
+#include "global.h"
 #include "errors.h"
-#include <common.h>
+#include "common.h"
 #include <gnutls/x509-ext.h>
-#include <x509.h>
-#include <x509_b64.h>
-#include <x509_int.h>
+#include "x509.h"
+#include "x509_b64.h"
+#include "x509_int.h"
 #include <libtasn1.h>
-#include <pk.h>
-#include <pkcs11_int.h>
+#include "pk.h"
+#include "pkcs11_int.h"
 #include "urls.h"
 #include "system-keys.h"
 #include "hash.h"
@@ -662,7 +662,8 @@ int _gnutls_check_cert_sanity(gnutls_x509_crt_t cert)
 			if (critical && !is_valid_extension(oid, &der)) {
 				_gnutls_free_datum(&der);
 				_gnutls_debug_log(
-					"error: could not parse extension (%s)\n");
+					"error: could not parse extension (%s)\n",
+					oid);
 				return gnutls_assert_val(
 					GNUTLS_E_X509_CERTIFICATE_ERROR);
 			}

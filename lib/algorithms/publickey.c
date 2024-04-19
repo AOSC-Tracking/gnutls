@@ -21,9 +21,9 @@
  */
 
 #include "gnutls_int.h"
-#include <algorithms.h>
+#include "algorithms.h"
 #include "errors.h"
-#include <x509/common.h>
+#include "x509/common.h"
 #include "pk.h"
 
 /* KX mappings to PK algorithms */
@@ -131,6 +131,10 @@ static const gnutls_pk_entry pk_algorithms[] = {
 	{ .name = "RSA-PSS",
 	  .oid = PK_PKIX1_RSA_PSS_OID,
 	  .id = GNUTLS_PK_RSA_PSS,
+	  .curve = GNUTLS_ECC_CURVE_INVALID },
+	{ .name = "RSA-OAEP",
+	  .oid = PK_PKIX1_RSA_OAEP_OID,
+	  .id = GNUTLS_PK_RSA_OAEP,
 	  .curve = GNUTLS_ECC_CURVE_INVALID },
 	{ .name = "RSA (X.509)",
 	  .oid = PK_X509_RSA_OID,

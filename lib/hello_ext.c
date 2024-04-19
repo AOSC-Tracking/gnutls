@@ -30,34 +30,40 @@
 #include "hello_ext.h"
 #include "errors.h"
 #include "ext/max_record.h"
-#include <ext/server_name.h>
-#include <ext/srp.h>
-#include <ext/heartbeat.h>
-#include <ext/session_ticket.h>
-#include <ext/safe_renegotiation.h>
-#include <ext/signature.h>
-#include <ext/safe_renegotiation.h>
+#include "ext/server_name.h"
+#include "ext/srp.h"
+#include "ext/heartbeat.h"
+#include "ext/session_ticket.h"
+#include "ext/safe_renegotiation.h"
+#include "ext/signature.h"
+#include "ext/safe_renegotiation.h"
 #include "ext/supported_groups.h"
 #include "ext/ec_point_formats.h"
-#include <ext/status_request.h>
-#include <ext/ext_master_secret.h>
-#include <ext/supported_versions.h>
-#include <ext/post_handshake.h>
-#include <ext/srtp.h>
-#include <ext/alpn.h>
-#include <ext/dumbfw.h>
-#include <ext/key_share.h>
-#include <ext/pre_shared_key.h>
-#include <ext/psk_ke_modes.h>
-#include <ext/etm.h>
-#include <ext/cookie.h>
-#include <ext/early_data.h>
-#include <ext/record_size_limit.h>
+#include "ext/status_request.h"
+#include "ext/ext_master_secret.h"
+#include "ext/supported_versions.h"
+#include "ext/post_handshake.h"
+#include "ext/srtp.h"
+#include "ext/alpn.h"
+#include "ext/dumbfw.h"
+#include "ext/key_share.h"
+#include "ext/pre_shared_key.h"
+#include "ext/psk_ke_modes.h"
+#include "ext/etm.h"
+#include "ext/cookie.h"
+#include "ext/early_data.h"
+#include "ext/record_size_limit.h"
+
+#ifdef ENABLE_ECH
+#include "ext/ech.h"
+#include "ext/ech_outer_exts.h"
+#endif
+
 #include "extv.h"
-#include <num.h>
-#include <ext/client_cert_type.h>
-#include <ext/server_cert_type.h>
-#include <ext/compress_certificate.h>
+#include "num.h"
+#include "ext/client_cert_type.h"
+#include "ext/server_cert_type.h"
+#include "ext/compress_certificate.h"
 #include "intprops.h"
 
 static void unset_ext_data(gnutls_session_t session,
@@ -103,6 +109,10 @@ static hello_ext_entry_st const *extfunc[MAX_EXT_TYPES + 1] = {
 	[GNUTLS_EXTENSION_MAX_RECORD_SIZE] = &ext_mod_max_record_size,
 	[GNUTLS_EXTENSION_PSK_KE_MODES] = &ext_mod_psk_ke_modes,
 	[GNUTLS_EXTENSION_COMPRESS_CERTIFICATE] = &ext_mod_compress_certificate,
+#ifdef ENABLE_ECH
+	[GNUTLS_EXTENSION_ECH] = &ext_mod_ech,
+	[GNUTLS_EXTENSION_ECH_OUTER_EXTS] = &ext_mod_ech_outer_exts,
+#endif
 	[GNUTLS_EXTENSION_PRE_SHARED_KEY] = &ext_mod_pre_shared_key,
 	/* This must be the last extension registered.
 	 */
@@ -186,7 +196,8 @@ const char *gnutls_ext_get_name(unsigned int ext)
 
 /* Returns %GNUTLS_EXTENSION_INVALID on error
  */
-static unsigned tls_id_to_gid(gnutls_session_t session, unsigned tls_id)
+static unsigned _gnutls_ext_tls_id_gid(gnutls_session_t session,
+				       unsigned tls_id)
 {
 	unsigned i;
 
@@ -428,6 +439,81 @@ static int shuffle_exts(extensions_t *exts, size_t size)
 	return 0;
 }
 
+#ifdef ENABLE_ECH
+static int ech_gen_hello_extensions(gnutls_session_t session,
+				    gnutls_buffer_st *buf,
+				    hello_ext_ctx_st *ctx)
+{
+	int ret;
+	gnutls_buffer_st *ext_buf;
+
+	/* NOTE: extensions shuffling disabled for ECH */
+	for (size_t ii = 0; ii < MAX_EXT_TYPES; ii++) {
+		if (!extfunc[ii])
+			continue;
+
+		ctx->ext = extfunc[ii];
+		ext_buf = &session->internals.sext_data[ii];
+
+		/* extensions for compression */
+		/* TODO: Do this for more than one extension & add changes in 
+		   ech.c: get_encoded_inner()
+		*/
+		if (session->internals.ech.gen_ext == ECH_OUTER) {
+			if (ii == GNUTLS_EXTENSION_KEY_SHARE) {
+				session->internals.ech.outer_exts[0] =
+					extfunc[ii]->tls_id;
+				session->internals.ech.outer_exts_len = 1;
+			}
+			/* not sending these for ClientHelloOuter */
+			if (ii == GNUTLS_EXTENSION_DUMBFW ||
+			    ii == GNUTLS_EXTENSION_PRE_SHARED_KEY ||
+			    ii == GNUTLS_EXTENSION_PSK_KE_MODES)
+				continue;
+		}
+
+		/* explicit extensions */
+		if (ii == GNUTLS_EXTENSION_ECH ||
+		    ii == GNUTLS_EXTENSION_SERVER_NAME ||
+		    ii == GNUTLS_EXTENSION_DUMBFW ||
+		    ii == GNUTLS_EXTENSION_PRE_SHARED_KEY) {
+			_gnutls_hello_ext_allow_reuse(session, ii);
+			ret = _gnutls_extv_append(buf, extfunc[ii]->tls_id, ctx,
+						  hello_ext_send);
+		} else {
+			if (ext_buf->data == NULL) {
+				ret = _gnutls_extv_append(ext_buf,
+							  extfunc[ii]->tls_id,
+							  ctx, hello_ext_send);
+				if (ret < 0)
+					return gnutls_assert_val(ret);
+			}
+			ret = _gnutls_buffer_append_data(buf, ext_buf->data,
+							 ext_buf->length);
+			if (ret < 0)
+				return gnutls_assert_val(ret);
+			ret = ext_buf->length;
+		}
+
+		if (ret > 0)
+			_gnutls_handshake_log(
+				"EXT[%p]: Sending extension %s/%d (%d bytes)\n",
+				session, ctx->ext->name, (int)ctx->ext->tls_id,
+				ret - 4);
+
+		/* Free serialized exts data stored in session immediately after it
+		   called for clientHelloInner. There will be no use of it after this
+		*/
+		if (session->internals.ech.gen_ext == ECH_INNER) {
+			_gnutls_buffer_clear(ext_buf);
+			/* avoid double free */
+			_gnutls_buffer_init(ext_buf);
+		}
+	}
+	return ret;
+}
+#endif
+
 int _gnutls_gen_hello_extensions(gnutls_session_t session,
 				 gnutls_buffer_st *buf, gnutls_ext_flags_t msg,
 				 gnutls_ext_parse_type_t parse_point)
@@ -484,22 +570,29 @@ int _gnutls_gen_hello_extensions(gnutls_session_t session,
 
 	/* hello_ext_send() ensures we don't send duplicates, in case
 	 * of overridden extensions */
-	for (i = 0; i < MAX_EXT_TYPES; i++) {
-		size_t ii = indices[i];
-		if (!extfunc[ii])
-			continue;
 
-		ctx.ext = extfunc[ii];
-		ret = _gnutls_extv_append(buf, extfunc[ii]->tls_id, &ctx,
-					  hello_ext_send);
-		if (ret < 0)
-			return gnutls_assert_val(ret);
+#ifdef ENABLE_ECH
+	if (!IS_SERVER(session) && session->internals.ech_enabled) {
+		ret = ech_gen_hello_extensions(session, buf, &ctx);
+	} else
+#endif
+	{
+		for (i = 0; i < MAX_EXT_TYPES; i++) {
+			size_t ii = indices[i];
+			if (!extfunc[ii])
+				continue;
 
-		if (ret > 0)
-			_gnutls_handshake_log(
-				"EXT[%p]: Sending extension %s/%d (%d bytes)\n",
-				session, ctx.ext->name, (int)ctx.ext->tls_id,
-				ret - 4);
+			ctx.ext = extfunc[ii];
+			ret = _gnutls_extv_append(buf, extfunc[ii]->tls_id,
+						  &ctx, hello_ext_send);
+			if (ret < 0)
+				return gnutls_assert_val(ret);
+			if (ret > 0)
+				_gnutls_handshake_log(
+					"EXT[%p]: Sending extension %s/%d (%d bytes)\n",
+					session, ctx.ext->name,
+					(int)ctx.ext->tls_id, ret - 4);
+		}
 	}
 
 	ret = _gnutls_extv_append_final(buf, pos, !(msg & GNUTLS_EXT_FLAG_EE));
@@ -1025,7 +1118,7 @@ int gnutls_session_ext_register(gnutls_session_t session, const char *name,
 void gnutls_ext_set_data(gnutls_session_t session, unsigned tls_id,
 			 gnutls_ext_priv_data_t data)
 {
-	unsigned id = tls_id_to_gid(session, tls_id);
+	unsigned id = _gnutls_ext_tls_id_gid(session, tls_id);
 	if (id == GNUTLS_EXTENSION_INVALID)
 		return;
 
@@ -1047,7 +1140,7 @@ void gnutls_ext_set_data(gnutls_session_t session, unsigned tls_id,
 int gnutls_ext_get_data(gnutls_session_t session, unsigned tls_id,
 			gnutls_ext_priv_data_t *data)
 {
-	unsigned id = tls_id_to_gid(session, tls_id);
+	unsigned id = _gnutls_ext_tls_id_gid(session, tls_id);
 	if (id == GNUTLS_EXTENSION_INVALID)
 		return gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
 

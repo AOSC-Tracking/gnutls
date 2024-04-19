@@ -26,8 +26,12 @@
 #include "errors.h"
 #include "num.h"
 #include "str.h"
-#include <ext/server_name.h>
+#include "ext/server_name.h"
 #include "hello_ext_lib.h"
+
+#ifdef ENABLE_ECH
+#include "ext/ech.h"
+#endif
 
 static int _gnutls_server_name_recv_params(gnutls_session_t session,
 					   const uint8_t *data,
@@ -137,13 +141,21 @@ static int _gnutls_server_name_recv_params(gnutls_session_t session,
 static int _gnutls_server_name_send_params(gnutls_session_t session,
 					   gnutls_buffer_st *extdata)
 {
-	int total_size = 0, ret;
+	int total_size = 0, ret = 0;
 	gnutls_datum_t name;
 
-	ret = _gnutls_hello_ext_get_datum(session, GNUTLS_EXTENSION_SERVER_NAME,
-					  &name);
-	if (ret < 0)
-		return 0;
+#ifdef ENABLE_ECH
+	if (!IS_SERVER(session) && IS_ECH &&
+	    (session->internals.ech.gen_ext == ECH_OUTER)) {
+		name = session->internals.ech.public_name;
+	} else
+#endif
+	{
+		ret = _gnutls_hello_ext_get_datum(
+			session, GNUTLS_EXTENSION_SERVER_NAME, &name);
+		if (ret < 0)
+			return 0;
+	}
 
 	/* this function sends the client extension data (dnsname)
 	 */

@@ -26,7 +26,7 @@
 
 #include "gnutls_int.h"
 #include "errors.h"
-#include <cipher_int.h>
+#include "cipher_int.h"
 #include <nettle/aes.h>
 #include <nettle/camellia.h>
 #include <nettle/arcfour.h>
@@ -62,7 +62,12 @@
 #include <nettle/cfb.h>
 #include <nettle/xts.h>
 #include <nettle/siv-cmac.h>
-#include <fips.h>
+#ifdef HAVE_NETTLE_SIV_GCM_ENCRYPT_MESSAGE
+#include <nettle/siv-gcm.h>
+#else
+#include "backport/siv-gcm.h"
+#endif
+#include "fips.h"
 #include <intprops.h>
 
 struct nettle_cipher_ctx;
@@ -355,6 +360,50 @@ static int _siv_cmac_aes256_decrypt_message(struct nettle_cipher_ctx *ctx,
 	return siv_cmac_aes256_decrypt_message((void *)ctx->ctx_ptr, nonce_size,
 					       nonce, auth_size, auth, length,
 					       dst, src);
+}
+
+static void _siv_gcm_aes128_encrypt_message(struct nettle_cipher_ctx *ctx,
+					    size_t nonce_size,
+					    const void *nonce, size_t auth_size,
+					    const void *auth, size_t tag_size,
+					    size_t length, uint8_t *dst,
+					    const uint8_t *src)
+{
+	siv_gcm_aes128_encrypt_message((void *)ctx->ctx_ptr, nonce_size, nonce,
+				       auth_size, auth, length, dst, src);
+}
+
+static int _siv_gcm_aes128_decrypt_message(struct nettle_cipher_ctx *ctx,
+					   size_t nonce_size, const void *nonce,
+					   size_t auth_size, const void *auth,
+					   size_t tag_size, size_t length,
+					   uint8_t *dst, const uint8_t *src)
+{
+	return siv_gcm_aes128_decrypt_message((void *)ctx->ctx_ptr, nonce_size,
+					      nonce, auth_size, auth, length,
+					      dst, src);
+}
+
+static void _siv_gcm_aes256_encrypt_message(struct nettle_cipher_ctx *ctx,
+					    size_t nonce_size,
+					    const void *nonce, size_t auth_size,
+					    const void *auth, size_t tag_size,
+					    size_t length, uint8_t *dst,
+					    const uint8_t *src)
+{
+	siv_gcm_aes256_encrypt_message((void *)ctx->ctx_ptr, nonce_size, nonce,
+				       auth_size, auth, length, dst, src);
+}
+
+static int _siv_gcm_aes256_decrypt_message(struct nettle_cipher_ctx *ctx,
+					   size_t nonce_size, const void *nonce,
+					   size_t auth_size, const void *auth,
+					   size_t tag_size, size_t length,
+					   uint8_t *dst, const uint8_t *src)
+{
+	return siv_gcm_aes256_decrypt_message((void *)ctx->ctx_ptr, nonce_size,
+					      nonce, auth_size, auth, length,
+					      dst, src);
 }
 
 static void _chacha_set_nonce(struct chacha_ctx *ctx, size_t length,
@@ -1082,6 +1131,38 @@ static const struct nettle_cipher_st builtin_ciphers[] = {
 			(nettle_set_key_func *)siv_cmac_aes256_set_key,
 		.max_iv_size = SIV_DIGEST_SIZE,
 	},
+	{
+		.algo = GNUTLS_CIPHER_AES_128_SIV_GCM,
+		.block_size = SIV_GCM_BLOCK_SIZE,
+		.key_size = AES128_KEY_SIZE,
+
+		.ctx_size = sizeof(struct aes128_ctx),
+		.aead_encrypt =
+			(aead_encrypt_func)_siv_gcm_aes128_encrypt_message,
+		.aead_decrypt =
+			(aead_decrypt_func)_siv_gcm_aes128_decrypt_message,
+		.set_encrypt_key =
+			(nettle_set_key_func *)aes128_set_encrypt_key,
+		.set_decrypt_key =
+			(nettle_set_key_func *)aes128_set_encrypt_key,
+		.max_iv_size = SIV_GCM_NONCE_SIZE,
+	},
+	{
+		.algo = GNUTLS_CIPHER_AES_256_SIV_GCM,
+		.block_size = SIV_GCM_BLOCK_SIZE,
+		.key_size = AES256_KEY_SIZE,
+
+		.ctx_size = sizeof(struct aes256_ctx),
+		.aead_encrypt =
+			(aead_encrypt_func)_siv_gcm_aes256_encrypt_message,
+		.aead_decrypt =
+			(aead_decrypt_func)_siv_gcm_aes256_decrypt_message,
+		.set_encrypt_key =
+			(nettle_set_key_func *)aes256_set_encrypt_key,
+		.set_decrypt_key =
+			(nettle_set_key_func *)aes256_set_encrypt_key,
+		.max_iv_size = SIV_GCM_NONCE_SIZE,
+	},
 };
 
 static int wrap_nettle_cipher_exists(gnutls_cipher_algorithm_t algo)
@@ -1291,8 +1372,17 @@ static int wrap_nettle_cipher_aead_encrypt(void *_ctx, const void *nonce,
 
 	if (ctx->cipher->aead_encrypt == NULL) {
 		/* proper AEAD cipher */
+		unsigned max_iv;
+
 		if (encr_size < plain_size + tag_size)
 			return gnutls_assert_val(GNUTLS_E_SHORT_MEMORY_BUFFER);
+
+		max_iv = ctx->cipher->max_iv_size;
+		if (max_iv == 0)
+			max_iv = MAX_CIPHER_BLOCK_SIZE;
+
+		if (nonce_size > max_iv)
+			return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
 		ctx->cipher->set_iv(ctx->ctx_ptr, nonce_size, nonce);
 		ctx->cipher->auth(ctx->ctx_ptr, auth_size, auth);
@@ -1360,6 +1450,14 @@ static int wrap_nettle_cipher_aead_decrypt(void *_ctx, const void *nonce,
 	if (ctx->cipher->aead_decrypt == NULL) {
 		/* proper AEAD cipher */
 		uint8_t tag[MAX_HASH_SIZE];
+		unsigned max_iv;
+
+		max_iv = ctx->cipher->max_iv_size;
+		if (max_iv == 0)
+			max_iv = MAX_CIPHER_BLOCK_SIZE;
+
+		if (nonce_size > max_iv)
+			return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
 		ctx->cipher->set_iv(ctx->ctx_ptr, nonce_size, nonce);
 		ctx->cipher->auth(ctx->ctx_ptr, auth_size, auth);

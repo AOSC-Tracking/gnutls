@@ -12,9 +12,8 @@ variables:
   # name to allow expiration of old caches.
   BUILD_IMAGES_PROJECT: gnutls/build-images
   DEBIAN_BUILD: buildenv-debian-testing
-  DEBIAN_CROSS_BUILD: buildenv-debian-cross-testing
-  DEBIAN_X86_CROSS_BUILD: buildenv-debian-x86-cross
   FEDORA_BUILD: buildenv-fedora38
+  FEDORA_CROSS_BUILD: buildenv-cross-fedora38
   MINGW_BUILD: buildenv-mingw-fedora38
   ALPINE_BASE_BUILD: buildenv-alpine-base
   COMPILER: gcc
@@ -30,7 +29,7 @@ variables:
   CHECKJOBS: 16
 
 cache:
-  key: "$CI_JOB_NAME-ver29"
+  key: "$CI_JOB_NAME-ver32"
   paths:
     - cache/
 
@@ -99,6 +98,9 @@ default:
 .fedora:
   image: $CI_REGISTRY/$BUILD_IMAGES_PROJECT:$FEDORA_BUILD
 
+.fedora-cross:
+  image: $CI_REGISTRY/$BUILD_IMAGES_PROJECT:$FEDORA_CROSS_BUILD
+
 .fedora-nettle:
   extends:
     - .fedora
@@ -108,12 +110,6 @@ default:
 
 .debian:
   image: $CI_REGISTRY/$BUILD_IMAGES_PROJECT:$DEBIAN_BUILD
-
-.debian-cross-i686:
-  image: $CI_REGISTRY/$BUILD_IMAGES_PROJECT:$DEBIAN_X86_CROSS_BUILD
-
-.debian-cross-other:
-  image: $CI_REGISTRY/$BUILD_IMAGES_PROJECT:$DEBIAN_CROSS_BUILD
 
 .mingw:
   image: $CI_REGISTRY/$BUILD_IMAGES_PROJECT:$MINGW_BUILD
@@ -169,7 +165,8 @@ commit-check:
     # we want $ALPINE_BASE_BUILD without git, so we are adding it here
     - apk add git bash grep clang16-extra-tools
     - devel/check_if_signed
-    - devel/indent-gnutls
+    - PATH=/usr/lib/llvm16/bin:$PATH devel/indent-gnutls
+    - devel/check-headers.sh
     - git diff --exit-code # nothing should change version controlled files
   retry: 0
 
@@ -328,14 +325,63 @@ fedora-minimal/test:
   needs:
     - fedora-minimal/build
 
+# using same configure arguments as in Fedora RPM build
+fedora/build:
+  extends:
+    - .build
+    - .fedora
+  needs:
+    - fedora/bootstrap
+  script:
+    - dnf install -y libunistring-devel libtasn1-devel libidn-devel
+    - ./configure --cache-file $CCACHE_FILE --disable-doc
+      --program-prefix= --disable-dependency-tracking --prefix=/usr --exec-prefix=/usr
+      --bindir=/usr/bin --sbindir=/usr/sbin --sysconfdir=/etc --datadir=/usr/share
+      --includedir=/usr/include --libdir=/usr/lib64 --libexecdir=/usr/libexec
+      --localstatedir=/var --runstatedir=/run --sharedstatedir=/var/lib
+      --mandir=/usr/share/man --infodir=/usr/share/info
+      --enable-fips140-mode
+      --with-fips140-module-name='Fedora Linux 39 gnutls'
+      --with-fips140-module-version=$(git describe)
+      --enable-gost --enable-sha1-support --disable-static --disable-openssl-compatibility
+      --disable-non-suiteb-curves
+      --with-system-priority-file=/etc/crypto-policies/back-ends/gnutls.config
+      --with-default-trust-store-pkcs11='pkcs11:'
+      --without-tpm --with-tpm2 --enable-ktls
+      --htmldir=/usr/share/doc/manual
+      --with-unbound-root-key-file=/var/lib/unbound/root.key
+      --enable-libdane --without-zlib --without-brotli --without-zstd --disable-rpath
+      --with-default-priority-string=@SYSTEM
+    - make -j$BUILDJOBS
+    # build tests, but don't execute them
+    - make -j$BUILDJOBS check TESTS=""
+
+fedora/test:
+  extends:
+    - .test
+    - .fedora
+  dependencies:
+    - fedora/build
+  needs:
+    - fedora/build
+  script:
+    - |
+      cat > /etc/crypto-policies/local.d/gnutls-ktls.config <<EOF
+      [global]
+      ktls = true
+      EOF
+      update-crypto-policies
+      echo "SYSTEM=NORMAL" >> tests/system.prio
+    - make -j$CHECKJOBS check
+
 fedora-interop/test:
   extends:
     - .test
     - .fedora
   dependencies:
-    - fedora-minimal/build
+    - fedora/build
   needs:
-    - fedora-minimal/build
+    - fedora/build
   parallel:
     matrix:
       - COMPONENT: openssl
@@ -353,12 +399,16 @@ fedora-interop/test:
   timeout: 45 minutes
   allow_failure: true
   script:
+    - export PATH=$CI_PROJECT_DIR/src:$PATH
+    - echo "PATH=$PATH"
+    - which gnutls-cli gnutls-serv
     - cd tests/suite/tls-interoperability/
     - echo "Tests to run:"
     - tmt run plans -n interop tests -f "tag:interop-gnutls" -f "tag:interop-$TYPE" -f "tag:interop-$COMPONENT"  discover -v
     - echo "Slicing SLICE_TOTAL=$SLICES SLICE_ID=$SLICEID"
     - echo "Run the tests:"
     - tmt run -a -e "SLICE_TOTAL=$SLICES" -e "SLICE_ID=$SLICEID" plans -n interop tests -f "tag:interop-gnutls" -f "tag:interop-$TYPE" -f "tag:interop-$COMPONENT" provision -h local execute -h tmt --interactive
+    - if [[ $PATH != $CI_PROJECT_DIR/src:* ]]; then echo "Wrong PATH=$PATH"; false; fi
 
 fedora-SSL-3.0/build:
   extends:
@@ -404,35 +454,6 @@ fedora-FIPS140-2/test:
     - fedora-FIPS140-2/build
   script:
     - GNUTLS_FORCE_FIPS_MODE=1 make -j$CHECKJOBS check
-
-fedora-ktls/build:
-  extends:
-    - .build
-    - .fedora
-  needs:
-    - fedora/bootstrap
-  script:
-    - dash ./configure --disable-gcc-warnings --cache-file $CCACHE_FILE --disable-non-suiteb-curves --enable-ktls --disable-doc --disable-full-test-suite --with-pkcs12-iter-count=10000
-    - make -j$BUILDJOBS
-    # build tests, but don't execute them
-    - make -j$BUILDJOBS check TESTS=""
-
-fedora-ktls/test:
-  extends:
-    - .test
-    - .fedora
-  dependencies:
-    - fedora-ktls/build
-  needs:
-    - fedora-ktls/build
-  script:
-    - |
-      cat > /etc/crypto-policies/local.d/gnutls-ktls.config <<EOF
-      [global]
-      ktls = true
-      EOF
-      update-crypto-policies
-    - make -j$CHECKJOBS check
 
 .fedora-nettle/build:
   extends:
@@ -619,7 +640,7 @@ fedora-abicoverage/test:
     - make abi-check
     - make pic-check
     - make -j$CHECKJOBS check
-    - gcovr --xml-pretty --exclude-unreachable-branches --print-summary -o coverage.xml --root ${CI_PROJECT_DIR}
+    - gcovr -fprofile-update=atomic --xml-pretty --exclude-unreachable-branches --print-summary -o coverage.xml --root ${CI_PROJECT_DIR}
     - if objdump -R lib/.libs/libgnutls.so | grep INTERNAL ; then false ; fi
   coverage: /^\s*lines:\s*\d+.\d+\%/
   artifacts:
@@ -635,6 +656,130 @@ fedora-abicoverage/test:
       - ./**/*.log
       - gnutls-prev-abi.tmp/
       - compat_reports/
+
+fedora-cross/bootstrap:
+  extends:
+    - .bootstrap
+    - .fedora-cross
+
+.fedora-cross/build:
+  extends:
+    - .build
+  script:
+    - build=$(build-aux/config.guess)
+    - host=$(echo $CI_JOB_NAME |cut -d/ -f2)
+    - echo "host is $host"
+    - export PKG_CONFIG_PATH=/usr/$host/sys-root/lib64/pkgconfig:/usr/$host/sys-root/lib/pkgconfig
+    - export PKG_CONFIG_SYSROOT_DIR=/usr/$host/sys-root
+    - export CC="ccache $host-gcc"
+    - ./configure --host=$host --build=$build --disable-gcc-warnings
+        --cache-file $CCACHE_FILE --disable-doc --disable-cxx
+        --disable-full-test-suite --with-pkcs12-iter-count=10000
+    - make -j$BUILDJOBS
+    # build tests, but don't execute them
+    - make -j$BUILDJOBS -C tests check TESTS=""
+  tags:
+    - shared
+    - docker
+    - linux
+
+.fedora-cross/test:
+  extends:
+    - .test
+  script:
+    - host=$(echo $CI_JOB_NAME |cut -d/ -f2)
+    - arch=$(echo $host |cut -d- -f1)
+    - mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+    - echo -1 > /proc/sys/fs/binfmt_misc/qemu-$arch
+    - cat /usr/lib/binfmt.d/qemu-$arch-static.conf > /proc/sys/fs/binfmt_misc/register
+    - make pic-check
+    - make -j$BUILDJOBS -C tests check
+  tags:
+    - shared
+    - docker
+    - linux
+
+fedora-cross/aarch64-linux-gnu/build: # name is important, see .fedora-cross/build
+  extends:
+    - .fedora-cross/build
+    - .fedora-cross
+  needs:
+    - fedora-cross/bootstrap
+
+fedora-cross/aarch64-linux-gnu/test:
+  extends:
+    - .fedora-cross/test
+    - .fedora-cross
+  dependencies:
+    - fedora-cross/aarch64-linux-gnu/build
+  needs:
+    - fedora-cross/aarch64-linux-gnu/build
+  timeout: 2h
+  allow_failure: true
+
+fedora-cross/ppc64le-linux-gnu/build: # name is important, see .fedora-cross/build
+  extends:
+    - .fedora-cross/build
+    - .fedora-cross
+  needs:
+    - fedora-cross/bootstrap
+
+fedora-cross/ppc64le-linux-gnu/test:
+  extends:
+    - .fedora-cross/test
+    - .fedora-cross
+  dependencies:
+    - fedora-cross/ppc64le-linux-gnu/build
+  needs:
+    - fedora-cross/ppc64le-linux-gnu/build
+  timeout: 2h
+  allow_failure: true
+
+fedora-cross/s390x-linux-gnu/build: # name is important, see .fedora-cross/build
+  extends:
+    - .fedora-cross/build
+    - .fedora-cross
+  needs:
+    - fedora-cross/bootstrap
+
+fedora-cross/s390x-linux-gnu/test:
+  extends:
+    - .fedora-cross/test
+    - .fedora-cross
+  dependencies:
+    - fedora-cross/s390x-linux-gnu/build
+  needs:
+    - fedora-cross/s390x-linux-gnu/build
+  timeout: 2h
+  allow_failure: true
+
+fedora-cross/i686-linux-gnu/build:
+  extends:
+    - .build
+    - .fedora
+  needs:
+    - fedora/bootstrap
+  script:
+    # Fedora's softhsm package is not multiarch yet. Missing softhsm libraries
+    # for the target will cause the test suite to fail when p11-kit is enabled.
+    - setarch i686 -- ./configure --disable-gcc-warnings
+        --cache-file $CCACHE_FILE --disable-doc --disable-cxx
+        --without-p11-kit --disable-full-test-suite
+        --with-pkcs12-iter-count=10000 CFLAGS="-m32 -march=i686"
+    - setarch i686 -- make -j$BUILDJOBS
+    # build tests, but don't execute them
+    - setarch i686 -- make -j$BUILDJOBS -C tests check TESTS=""
+
+fedora-cross/i686-linux-gnu/test:
+  extends:
+    - .test
+    - .fedora
+  dependencies:
+    - fedora-cross/i686-linux-gnu/build
+  needs:
+    - fedora-cross/i686-linux-gnu/build
+  script:
+    - setarch i686 -- make -j$CHECKJOBS check
 
 ##############################################################################
 ########################### Debian pipelines #################################
@@ -665,105 +810,6 @@ debian/test:
   needs:
     - debian/build
 
-.debian-cross/build:
-  extends:
-    - .build
-  script:
-    - build=$(dpkg-architecture -qDEB_HOST_GNU_TYPE)
-    - host=$(echo $CI_JOB_NAME |cut -d/ -f2)
-    - echo "host is $host"
-    # not setting CC_FOR_BUILD paired with qemu-user/binfmt somehow causes
-    # config.guess to detect the target as the build platform and not activate
-    # cross-compile mode even though --build is given
-    - export CC_FOR_BUILD="ccache gcc"
-    - export CC="ccache $host-gcc"
-    # Debian's softhsm package is not multiarch yet. Missing softhsm libraries
-    # for the target will cause the test suite to fail when p11-kit is enabled.
-    - dash ./configure --build=$build --host=$host --disable-gcc-warnings
-        --cache-file $CCACHE_FILE --disable-doc
-        --without-p11-kit --disable-full-test-suite
-        --with-pkcs12-iter-count=10000
-    - make -j$BUILDJOBS
-    # build tests, but don't execute them
-    - make -j$BUILDJOBS check TESTS=""
-  tags:
-    - shared
-    - docker
-    - linux
-
-.debian-cross/test:
-  extends:
-    - .test
-  script:
-    - make pic-check
-    # Parallel tests cause random failures, likely timing errors
-    - make -j1 check
-  tags:
-    - shared
-    - docker
-    - linux
-
-debian-cross-i686/bootstrap:
-  extends:
-    - .bootstrap
-    - .debian-cross-i686
-
-debian-cross/i686-linux-gnu/build: # name is important, see .debian-cross/build
-  extends:
-    - .debian-cross/build
-    - .debian-cross-i686
-  needs:
-    - debian-cross-i686/bootstrap
-
-debian-cross/i686-linux-gnu/test:
-  extends:
-    - .debian-cross/test
-    - .debian-cross-i686
-  dependencies:
-    - debian-cross/i686-linux-gnu/build
-  needs:
-    - debian-cross/i686-linux-gnu/build
-
-debian-cross-other/bootstrap:
-  extends:
-    - .bootstrap
-    - .debian-cross-other
-
-debian-cross/arm-linux-gnueabihf/build: # name is important, see .debian-cross/build
-  extends:
-    - .debian-cross/build
-    - .debian-cross-other
-  needs:
-    - debian-cross-other/bootstrap
-
-debian-cross/arm-linux-gnueabihf/test:
-  extends:
-    - .debian-cross/test
-    - .debian-cross-other
-  dependencies:
-    - debian-cross/arm-linux-gnueabihf/build
-  needs:
-    - debian-cross/arm-linux-gnueabihf/build
-  timeout: 2h
-
-debian-cross/aarch64-linux-gnu/build: # name is important, see .debian-cross/build
-  extends:
-    - .debian-cross/build
-    - .debian-cross-other
-  needs:
-    - debian-cross-other/bootstrap
-
-debian-cross/aarch64-linux-gnu/test:
-  extends:
-    - .debian-cross/test
-    - .debian-cross-other
-  dependencies:
-    - debian-cross/aarch64-linux-gnu/build
-  needs:
-    - debian-cross/aarch64-linux-gnu/build
-  timeout: 2h
-  allow_failure: true
-
 ##############################################################################
 ########################### MinGW pipelines ##################################
 ##############################################################################
@@ -774,7 +820,7 @@ debian-cross/aarch64-linux-gnu/test:
   script:
 #    - mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
 #    - echo ':DOSWin:M::MZ::/usr/bin/wine:' > /proc/sys/fs/binfmt_misc/register
-    - dash ./configure --disable-gcc-warnings --host=${arch_name}-w64-mingw32 --target=${arch_name}-w64-mingw32 --cache-file $CCACHE_FILE --with-included-libtasn1 --disable-nls --with-included-unistring --disable-non-suiteb-curves --disable-full-test-suite --disable-doc --with-pkcs12-iter-count=10000
+    - dash ./configure --disable-gcc-warnings --host=${arch_name}-w64-mingw32 --target=${arch_name}-w64-mingw32 --cache-file $CCACHE_FILE --with-included-libtasn1 --disable-nls --with-included-unistring --without-p11-kit --disable-non-suiteb-curves --disable-full-test-suite --disable-doc --with-pkcs12-iter-count=10000
     - mingw${arch_bits}-make -j$BUILDJOBS
     # https://bugzilla.redhat.com/show_bug.cgi?id=2049401
     - mingw${arch_bits}-make -j$BUILDJOBS -C $PWD/tests check TESTS=""
@@ -805,6 +851,7 @@ debian-cross/aarch64-linux-gnu/test:
     - cp /usr/${arch_name}-w64-mingw32/sys-root/mingw/bin/libhogweed-*.dll win${arch_bits}-build/bin
     - cp /usr/${arch_name}-w64-mingw32/sys-root/mingw/bin/libgmp-*.dll win${arch_bits}-build/bin
     - cp /usr/${arch_name}-w64-mingw32/sys-root/mingw/bin/libgcc*.dll win${arch_bits}-build/bin
+    - cp /usr/${arch_name}-w64-mingw32/sys-root/mingw/bin/libssp*.dll win${arch_bits}-build/bin
     - cp /usr/${arch_name}-w64-mingw32/sys-root/mingw/bin/libwinpthread*.dll win${arch_bits}-build/bin
     - cp /usr/${arch_name}-w64-mingw32/sys-root/mingw/bin/libidn2-*.dll win${arch_bits}-build/bin
     - cp /usr/${arch_name}-w64-mingw32/sys-root/mingw/bin/libffi-*.dll win${arch_bits}-build/bin

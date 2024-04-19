@@ -22,10 +22,10 @@
 
 #include "gnutls_int.h"
 #include "errors.h"
-#include <record.h>
-#include <debug.h>
+#include "record.h"
+#include "debug.h"
 #include "str.h"
-#include <system/ktls.h>
+#include "system/ktls.h"
 
 typedef struct {
 	gnutls_alert_description_t alert;
@@ -84,6 +84,7 @@ static const gnutls_alert_entry sup_alerts[] = {
 		    N_("No supported application protocol could be negotiated")),
 	ALERT_ENTRY(GNUTLS_A_CERTIFICATE_REQUIRED,
 		    N_("Certificate is required")),
+	ALERT_ENTRY(GNUTLS_A_ECH_REQUIRED, N_("ECH Required")),
 	{ 0, NULL, NULL }
 };
 
