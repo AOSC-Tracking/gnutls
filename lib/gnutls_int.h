@@ -321,6 +321,7 @@ typedef enum handshake_state_t {
 	STATE113,
 	STATE114,
 	STATE115,
+	STATE116,
 	STATE150 /* key update */
 } handshake_state_t;
 
@@ -448,7 +449,8 @@ typedef enum content_type_t {
 	GNUTLS_ALERT,
 	GNUTLS_HANDSHAKE,
 	GNUTLS_APPLICATION_DATA,
-	GNUTLS_HEARTBEAT
+	GNUTLS_HEARTBEAT,
+	GNUTLS_ACK = 26
 } content_type_t;
 
 #define GNUTLS_PK_ANY (gnutls_pk_algorithm_t) - 1
@@ -984,6 +986,8 @@ struct record_parameters_st {
 	uint64_t dtls_sw_next; /* The end point (next expected packet) of the sliding window without epoch */
 	uint64_t dtls_sw_bits;
 	unsigned dtls_sw_have_recv; /* whether at least a packet has been received */
+
+	uint8_t dtls13_hdr;
 
 	record_state_st read;
 	record_state_st write;

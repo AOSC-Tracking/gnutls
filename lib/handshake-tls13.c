@@ -57,6 +57,7 @@
 #include "tls13/key_update.h"
 #include "ext/pre_shared_key.h"
 #include "locks.h"
+#include "dtls13.h"
 
 static int generate_rms_keys(gnutls_session_t session);
 static int generate_hs_traffic_keys(gnutls_session_t session);
@@ -369,6 +370,14 @@ static int generate_hs_traffic_keys(gnutls_session_t session)
 			return ret;
 		}
 	}
+
+	if (!IS_DTLS(session)) return 0;
+
+	_gnutls_epoch_bump(session);
+	ret = _gnutls_epoch_dup(session, 1);
+
+	if (ret < 0)
+		return gnutls_assert_val(ret);
 
 	return 0;
 }
