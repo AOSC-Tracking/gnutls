@@ -134,6 +134,7 @@ static int compute_psk_binder(gnutls_session_t session, const mac_entry_st *prf,
 	unsigned client_hello_pos, extensions_len_pos;
 	gnutls_buffer_st handshake_buf;
 	uint8_t binder_key[MAX_HASH_SIZE];
+	const version_entry_st *max_vers = _gnutls_version_max(session);
 
 	_gnutls_buffer_init(&handshake_buf);
 
@@ -158,26 +159,32 @@ static int compute_psk_binder(gnutls_session_t session, const mac_entry_st *prf,
 			goto error;
 		}
 
+		uint8_t *p = &handshake_buf.data[client_hello_pos];
+		if (IS_DTLS(session) && max_vers->id >= GNUTLS_DTLS1_3) {
+			p += 8; // Don't include message_seq, fragment_offset, fragment_length
+			handshake_buf.data = p;
+		}
+
 		/* This is a ClientHello message */
-		handshake_buf.data[client_hello_pos] =
-			GNUTLS_HANDSHAKE_CLIENT_HELLO;
+		*p = GNUTLS_HANDSHAKE_CLIENT_HELLO;
 
 		/* At this point we have not yet added the binders to the ClientHello,
 		 * but we have to overwrite the size field, pretending as if binders
 		 * of the correct length were present.
 		 */
 		_gnutls_write_uint24(handshake_buf.length - client_hello_pos +
-					     binders_length - 2,
-				     &handshake_buf.data[client_hello_pos + 1]);
+					     binders_length - 2 - 8, p+1);
 		_gnutls_write_uint16(
 			handshake_buf.length - client_hello_pos +
-				binders_length - ext_offset,
-			&handshake_buf.data[client_hello_pos + ext_offset]);
+				binders_length - ext_offset, p + ext_offset-8);
 		extensions_len_pos = handshake_buf.length - client_hello_pos -
 				     exts_length - 2;
 		_gnutls_write_uint16(exts_length + binders_length + 2,
-				     &handshake_buf.data[client_hello_pos +
-							 extensions_len_pos]);
+				     p + extensions_len_pos - 8);
+
+		if (IS_DTLS(session) && max_vers->id >= GNUTLS_DTLS1_3)
+			handshake_buf.length -= 8;
+
 	} else {
 		if (session->internals.hsk_flags & HSK_HRR_SENT) {
 			if (unlikely(session->internals.handshake_hash_buffer
@@ -223,6 +230,16 @@ static int compute_psk_binder(gnutls_session_t session, const mac_entry_st *prf,
 	ret = _gnutls13_compute_finished(prf, session->internals.transport,
 					 binder_key, &handshake_buf, out);
 
+	if ((session->security_parameters.entity == GNUTLS_CLIENT) &&
+	   (IS_DTLS(session) && max_vers->id >= GNUTLS_DTLS1_3)) {
+		//Restore the original buffer
+		handshake_buf.data -= 8;
+		handshake_buf.length += 8;
+		//Make space for message sequence, fragment_offset and fragment_length
+		memcpy(handshake_buf.data + 1, handshake_buf.data + 9, 3);
+		handshake_buf.data[client_hello_pos] =
+			GNUTLS_HANDSHAKE_CLIENT_HELLO;
+	}
 	if (ret < 0) {
 		gnutls_assert();
 		goto error;
