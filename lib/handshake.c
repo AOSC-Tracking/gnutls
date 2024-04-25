@@ -2339,6 +2339,10 @@ static int send_client_hello(gnutls_session_t session, int again)
 
 		/* Copy the Session ID - if any
 		 */
+
+		if (max_ver->tls13_sem && IS_DTLS(session))
+			session_id_len = 0;
+
 		ret = _gnutls_buffer_append_data_prefix(&extdata, 8, session_id,
 							session_id_len);
 		if (ret < 0) {

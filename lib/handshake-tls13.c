@@ -193,6 +193,18 @@ int _gnutls13_handshake_client(gnutls_session_t session)
 		ret = _tls13_connection_state_init(session, STAGE_APP);
 		IMED_RET_FATAL("set app keys", ret, 0);
 
+		if (!IS_DTLS(session)) {
+			STATE = STATE0;
+			break;
+		}
+		FALLTHROUGH;
+	case STATE113:
+		/* DTLS reveive ACK */
+		STATE = STATE113;
+		ret = gnutls_dtls13_recv_ack(session);
+		if (ret < 0)
+			return gnutls_assert_val(ret);
+
 		STATE = STATE0;
 		break;
 	default:
