@@ -44,7 +44,8 @@ const hello_ext_entry_st ext_mod_supported_versions = {
 	.validity = GNUTLS_EXT_FLAG_CLIENT_HELLO |
 		    GNUTLS_EXT_FLAG_TLS12_SERVER_HELLO |
 		    GNUTLS_EXT_FLAG_TLS13_SERVER_HELLO | GNUTLS_EXT_FLAG_HRR |
-		    GNUTLS_EXT_FLAG_TLS,
+		    GNUTLS_EXT_FLAG_TLS | GNUTLS_EXT_FLAG_DTLS |
+		    GNUTLS_EXT_FLAG_HRR_DTLS,
 	.client_parse_point =
 		GNUTLS_EXT_VERSION_NEG, /* force parsing prior to EXT_TLS extensions */
 	.server_parse_point = GNUTLS_EXT_VERSION_NEG,
