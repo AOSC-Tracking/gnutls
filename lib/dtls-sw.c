@@ -51,8 +51,9 @@ void _dtls_reset_window(struct record_parameters_st *rp)
  */
 int _dtls_record_check(struct record_parameters_st *rp, uint64_t seq_num)
 {
-	if ((seq_num >> DTLS_EPOCH_SHIFT) != rp->epoch) {
-		return gnutls_assert_val(-1);
+	if (!rp->dtls13_hdr) {
+		if (seq_num >> DTLS_EPOCH_SHIFT != rp->epoch)
+			return gnutls_assert_val(-1);
 	}
 
 	seq_num &= DTLS_SEQ_NUM_MASK;

@@ -50,6 +50,7 @@
 #include "ext/heartbeat.h"
 #include "state.h"
 #include "dtls.h"
+#include "dtls13.h"
 #include "dh.h"
 #include "random.h"
 #include <xsize.h>
@@ -61,6 +62,7 @@ struct tls_record_st {
 	uint16_t header_size;
 	uint8_t version[2];
 	uint64_t sequence; /* DTLS */
+	uint8_t dtls13_header_tags; /* first byte ofi DTLS1.3 unified header */
 	uint16_t length;
 	uint16_t packet_size; /* header_size + length */
 	content_type_t type;
@@ -523,29 +525,45 @@ ssize_t _gnutls_send_tlen_int(gnutls_session_t session, content_type_t type,
 			return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
 
 		headers = _mbuffer_get_uhead_ptr(bufel);
-		if (vers->tls13_sem &&
-		    record_params->cipher->id != GNUTLS_CIPHER_NULL)
-			headers[0] = GNUTLS_APPLICATION_DATA;
-		else
-			headers[0] = type;
+		if (vers->id == GNUTLS_DTLS1_3 &&
+		    record_params->cipher->id != GNUTLS_CIPHER_NULL) {
+			header_size = 1 + 1 + 2; // Tags + min_sn_size + implicit_length
+			/* size is determined later in encrypt_packet_tls13() */
+			headers[0] = DTLS13_HEAD_TAG_FLAG | DTLS13_HEAD_LENGTH_FLAG |
+				(record_params->epoch & DTLS13_HEAD_EPOCH_MASK);
+			if (record_state->sequence_number & 0xFF00) {
+				_gnutls_write_uint16(record_state->sequence_number, &headers[1]);
+				headers[0] |= DTLS13_HEAD_SN_LEN_FLAG;
+				header_size++;
+			} else {
+				headers[1] = record_state->sequence_number;
+			}
+			/* the record number is encrypted after the AEAD is performed */
+		} else {
+			if (vers->tls13_sem &&
+			    record_params->cipher->id != GNUTLS_CIPHER_NULL)
+				headers[0] = GNUTLS_APPLICATION_DATA;
+			else
+				headers[0] = type;
 
-		/* Use the default record version, if it is
-		 * set. */
-		ret = copy_record_version(session, htype, &headers[1]);
-		if (ret < 0)
-			return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
+			/* Use the default record version, if it is
+			 * set. */
+			ret = copy_record_version(session, htype, &headers[1]);
+			if (ret < 0)
+				return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 
-		/* Adjust header length and add sequence for DTLS */
-		if (IS_DTLS(session))
-			_gnutls_write_uint64(record_state->sequence_number,
-					     &headers[3]);
+			/* Adjust header length and add sequence for DTLS */
+			if (IS_DTLS(session))
+				_gnutls_write_uint64(record_state->sequence_number, &headers[3]);
+
+			header_size = RECORD_HEADER_SIZE(session);
+		}
 
 		_gnutls_record_log(
 			"REC[%p]: Preparing Packet %s(%d) with length: %d and min pad: %d\n",
 			session, _gnutls_packet2str(type), type, (int)data_size,
 			(int)min_pad);
 
-		header_size = RECORD_HEADER_SIZE(session);
 		_mbuffer_set_udata_size(bufel, cipher_size);
 		_mbuffer_set_uhead_size(bufel, header_size);
 
@@ -1126,14 +1144,43 @@ static void record_read_headers(gnutls_session_t session,
 #endif
 
 		record->type = headers[0];
-		record->version[0] = headers[1];
-		record->version[1] = headers[2];
 
 		if (IS_DTLS(session)) {
-			record->sequence = _gnutls_read_uint64(&headers[3]);
-			record->length = _gnutls_read_uint16(&headers[11]);
-			record->epoch = record->sequence >> 48;
+			// DTLS1.3 Ciphertext RFC9147 4.1
+			if ((record->type & DTLS13_HEAD_TAG_MASK) == DTLS13_HEAD_TAG_FLAG) {
+				record->dtls13_header_tags = headers[0];
+				uint8_t *p = &headers[1];
+
+				record->version[0] = 0xfe;
+				record->version[1] = 0xfc;
+
+				//TODO: if (record->type & DTLS13_HEAD_CID_FLAG)	 // Conection ID present
+
+				if (record->type & DTLS13_HEAD_SN_LEN_FLAG) { // sequence size 16/8 bit
+					record->sequence = _gnutls_read_uint16(p);
+					p += 2;
+				} else {
+					record->sequence = *p;
+					p++;
+				}
+
+				if (record->type & DTLS13_HEAD_LENGTH_FLAG) { // length is present
+					record->length = _gnutls_read_uint16(p);
+					p += 2;
+				}
+
+				record->type = GNUTLS_APPLICATION_DATA;
+			} else {
+				record->version[0] = headers[1];
+				record->version[1] = headers[2];
+				record->sequence = _gnutls_read_uint64(&headers[3]);
+				record->length = _gnutls_read_uint16(&headers[11]);
+				record->epoch = record->sequence >> 48;
+			}
+			
 		} else {
+			record->version[0] = headers[1];
+			record->version[1] = headers[2];
 			memset(&record->sequence, 0, sizeof(record->sequence));
 			record->length = _gnutls_read_uint16(&headers[3]);
 			record->epoch = session->security_parameters.epoch_read;
@@ -1151,16 +1198,19 @@ static void record_read_headers(gnutls_session_t session,
 }
 
 static int recv_headers(gnutls_session_t session,
-			record_parameters_st *record_params,
+			record_parameters_st **record_params,
 			content_type_t type,
 			gnutls_handshake_description_t htype,
 			struct tls_record_st *record, unsigned int *ms)
 {
 	int ret;
 	gnutls_datum_t raw; /* raw headers */
+	int epoch = EPOCH_READ_CURRENT;
 	/* Read the headers.
 	 */
-	record->header_size = record->packet_size = RECORD_HEADER_SIZE(session);
+
+	record->header_size = record->packet_size = (IS_DTLS(session)) ?
+		1 : RECORD_HEADER_SIZE(session);
 
 	ret = _gnutls_io_read_buffered(session, record->header_size, -1, ms);
 	if (ret != record->header_size) {
@@ -1175,14 +1225,32 @@ static int recv_headers(gnutls_session_t session,
 		return gnutls_assert_val(ret);
 	}
 
+	if (IS_DTLS(session)) {
+		_mbuffer_head_get_first(&session->internals.record_recv_buffer, &raw);
+		if (IS_DTLS13(*raw.data)) {
+			record->dtls13_header_tags = *raw.data;
+			epoch = record->epoch = record->dtls13_header_tags & DTLS13_HEAD_EPOCH_MASK;
+			record->epoch = _dtls13_resolve_epoch(session, epoch);
+			record->header_size = record->packet_size =
+				_dtls13_calculate_header_length(*raw.data);
+		} else {
+			record->header_size = record->packet_size = RECORD_HEADER_SIZE(session);
+		}
+	}
+
+	ret = _gnutls_epoch_get(session, epoch, record_params);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
 	ret = _mbuffer_linearize_align16(&session->internals.record_recv_buffer,
-					 get_total_headers2(session,
-							    record_params));
+					 (record->header_size +
+					 _gnutls_cipher_get_explicit_iv_size((*record_params)->cipher)));
+
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
 	_mbuffer_head_get_first(&session->internals.record_recv_buffer, &raw);
-	if (raw.size < RECORD_HEADER_SIZE(session))
+	if (raw.size < record->header_size)
 		return gnutls_assert_val(GNUTLS_E_UNEXPECTED_PACKET_LENGTH);
 
 	record_read_headers(session, raw.data, type, htype, record);
@@ -1223,7 +1291,7 @@ static int recv_headers(gnutls_session_t session,
 
 		if (record->length == 0) {
 			/* Empty, unencrypted records are always unexpected. */
-			if (record_params->cipher->id == GNUTLS_CIPHER_NULL)
+			if ((*record_params)->cipher->id == GNUTLS_CIPHER_NULL)
 				return gnutls_assert_val(
 					GNUTLS_E_UNEXPECTED_PACKET);
 
@@ -1279,30 +1347,20 @@ begin:
 		   session->internals.may_not_read != 0)
 		return gnutls_assert_val(GNUTLS_E_INVALID_SESSION);
 
-	/* get the record state parameters */
-	ret = _gnutls_epoch_get(session, EPOCH_READ_CURRENT, &record_params);
-	if (ret < 0)
-		return gnutls_assert_val(ret);
-
-	/* Safeguard against processing data with an incomplete cipher state. */
-	if (!record_params->initialized)
-		return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
-
-	record_state = &record_params->read;
-
 	/* receive headers */
 	ret = recv_headers(
-		session, record_params, type, htype, &record,
+		session, &record_params, type, htype, &record,
 		(!(session->internals.flags & GNUTLS_NONBLOCK)) ? &ms : 0);
 	if (ret < 0) {
 		ret = gnutls_assert_val_fatal(ret);
 		goto recv_error;
 	}
 
-	if (IS_DTLS(session))
-		packet_sequence = record.sequence;
-	else
-		packet_sequence = record_state->sequence_number;
+	/* Safeguard against processing data with an incomplete cipher state. */
+	if (!record_params->initialized)
+		return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
+
+	record_state = &record_params->read;
 
 	/* Read the packet data and insert it to record_recv_buffer.
 	 */
@@ -1360,10 +1418,29 @@ begin:
 		(uint8_t *)_mbuffer_get_udata_ptr(bufel) + record.header_size;
 	ciphertext.size = record.length;
 
+	/* resolve sequence number */
+	if (IS_DTLS(session)) {
+		if (vers->tls13_sem && record.epoch > 1) {
+			ret = _dtls13_resolve_seq_num(session, record.epoch, &record.sequence,
+						      record.dtls13_header_tags & DTLS13_HEAD_SN_LEN_FLAG,
+						      ciphertext.data,
+						      record.length);
+			if (ret < 0) {
+				gnutls_assert();
+				_gnutls_record_log("REC[%p] unable to resolve seq num\n",
+						   session);
+			}
+			record_params->dtls13_hdr = record.dtls13_header_tags;
+		}
+		packet_sequence = record.sequence;
+	} else
+		packet_sequence = record_state->sequence_number;
+
 	/* decrypt the data we got.
 	 */
 	t.data = _mbuffer_get_udata_ptr(decrypted);
 	t.size = _mbuffer_get_udata_size(decrypted);
+	
 	ret = _gnutls_decrypt(session, &ciphertext, &t, &record.type,
 			      record_params, packet_sequence);
 	if (ret >= 0)
