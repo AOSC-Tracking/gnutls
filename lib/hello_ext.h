@@ -57,7 +57,7 @@ int _gnutls_hello_ext_get_resumed_priv(gnutls_session_t session,
 #define GNUTLS_EXT_FLAG_MSG_MASK                                             \
 	(GNUTLS_EXT_FLAG_CLIENT_HELLO | GNUTLS_EXT_FLAG_TLS12_SERVER_HELLO | \
 	 GNUTLS_EXT_FLAG_TLS13_SERVER_HELLO | GNUTLS_EXT_FLAG_EE |           \
-	 GNUTLS_EXT_FLAG_HRR)
+	 GNUTLS_EXT_FLAG_HRR | GNUTLS_EXT_FLAG_HRR_DTLS)
 
 /* these flags can only be set in the extensions, but cannot be requested;
  * they are handled internally by the hello parsing/generating functions. */

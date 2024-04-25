@@ -3041,7 +3041,8 @@ typedef enum {
 	GNUTLS_EXT_FLAG_HRR = (1 << 5),
 	GNUTLS_EXT_FLAG_IGNORE_CLIENT_REQUEST = (1 << 6),
 	GNUTLS_EXT_FLAG_TLS = (1 << 7),
-	GNUTLS_EXT_FLAG_DTLS = (1 << 8)
+	GNUTLS_EXT_FLAG_DTLS = (1 << 8),
+	GNUTLS_EXT_FLAG_HRR_DTLS = (1 << 9)
 } gnutls_ext_flags_t;
 
 /* Register a custom tls extension

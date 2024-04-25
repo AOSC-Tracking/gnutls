@@ -879,7 +879,7 @@ int gnutls_ext_register(const char *name, int id,
 #define VALIDITY_MASK                                                        \
 	(GNUTLS_EXT_FLAG_CLIENT_HELLO | GNUTLS_EXT_FLAG_TLS12_SERVER_HELLO | \
 	 GNUTLS_EXT_FLAG_TLS13_SERVER_HELLO | GNUTLS_EXT_FLAG_EE |           \
-	 GNUTLS_EXT_FLAG_HRR)
+	 GNUTLS_EXT_FLAG_HRR | GNUTLS_EXT_FLAG_HRR_DTLS)
 
 /**
  * gnutls_session_ext_register:

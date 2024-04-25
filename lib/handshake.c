@@ -3071,7 +3071,8 @@ reset:
 		IMED_RET("send hello", ret, 1);
 		FALLTHROUGH;
 	case STATE2:
-		if (IS_DTLS(session)) {
+		ver = _gnutls_version_max(session);
+		if (IS_DTLS(session) && !ver->tls13_sem) {
 			ret = _gnutls_recv_handshake(
 				session, GNUTLS_HANDSHAKE_HELLO_VERIFY_REQUEST,
 				1, NULL);
@@ -3506,7 +3507,9 @@ reset:
 			STATE = STATE1;
 		}
 
-		if (ret == GNUTLS_E_NO_COMMON_KEY_SHARE) {
+		ver = _gnutls_version_max(session);
+		if (ret == GNUTLS_E_NO_COMMON_KEY_SHARE ||
+				((ver->tls13_sem && IS_DTLS(session)) && !session->internals.resumable)) {
 			STATE = STATE90;
 			session->internals.hsk_flags |= HSK_HRR_SENT;
 			goto reset;

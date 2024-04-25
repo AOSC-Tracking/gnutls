@@ -87,8 +87,10 @@ int _gnutls13_send_hello_retry_request(gnutls_session_t session, unsigned again)
 			goto cleanup;
 		}
 
+		gnutls_ext_flags_t ext_flag = (IS_DTLS(session)) ? GNUTLS_EXT_FLAG_HRR_DTLS : GNUTLS_EXT_FLAG_HRR;
+
 		ret = _gnutls_gen_hello_extensions(
-			session, &buf, GNUTLS_EXT_FLAG_HRR, GNUTLS_EXT_ANY);
+			session, &buf, ext_flag, GNUTLS_EXT_ANY);
 		if (ret < 0) {
 			gnutls_assert();
 			goto cleanup;
@@ -101,6 +103,7 @@ int _gnutls13_send_hello_retry_request(gnutls_session_t session, unsigned again)
 
 		bufel = _gnutls_buffer_to_mbuffer(&buf);
 	}
+
 
 	return _gnutls_send_handshake(session, bufel,
 				      GNUTLS_HANDSHAKE_HELLO_RETRY_REQUEST);
@@ -120,10 +123,6 @@ int _gnutls13_recv_hello_retry_request(gnutls_session_t session,
 	gnutls_datum_t session_id;
 	uint8_t random[GNUTLS_RANDOM_SIZE];
 
-	/* only under TLS 1.3 */
-	if (IS_DTLS(session))
-		return gnutls_assert_val(GNUTLS_E_UNEXPECTED_PACKET);
-
 	if (session->internals.hsk_flags & HSK_HRR_RECEIVED)
 		return gnutls_assert_val(GNUTLS_E_UNEXPECTED_PACKET);
 
@@ -134,7 +133,8 @@ int _gnutls13_recv_hello_retry_request(gnutls_session_t session,
 	if (ret < 0)
 		return gnutls_assert_val(GNUTLS_E_UNEXPECTED_PACKET_LENGTH);
 
-	if (unlikely(tmp[0] != 0x03 || tmp[1] != 0x03))
+	if (unlikely(!(tmp[0] == 0x03 && tmp[1] == 0x03) &&
+		     !(tmp[0] == 0xfe && tmp[1] == 0xfd)))
 		return gnutls_assert_val(GNUTLS_E_UNSUPPORTED_VERSION_PACKET);
 
 	ret = _gnutls_buffer_pop_data(buf, random, GNUTLS_RANDOM_SIZE);

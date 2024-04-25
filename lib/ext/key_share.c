@@ -766,8 +766,8 @@ static int key_share_send_params(gnutls_session_t session,
 		if (ret < 0)
 			return gnutls_assert_val(ret);
 
-		if (session->internals.hsk_flags &
-		    HSK_HRR_RECEIVED) { /* we know the group */
+		if ((session->internals.hsk_flags & HSK_HRR_RECEIVED) && 
+		    (ver->id != GNUTLS_DTLS1_3)) { /* we know the group */
 			group = get_group(session);
 			if (unlikely(group == NULL))
 				return gnutls_assert_val(
@@ -838,7 +838,8 @@ static int key_share_send_params(gnutls_session_t session,
 		if (unlikely(ver == NULL || ver->key_shares == 0))
 			return gnutls_assert_val(0);
 
-		if (_gnutls_ext_get_msg(session) == GNUTLS_EXT_FLAG_HRR) {
+		if (_gnutls_ext_get_msg(session) == GNUTLS_EXT_FLAG_HRR ||
+		    _gnutls_ext_get_msg(session) == GNUTLS_EXT_FLAG_HRR_DTLS) {
 			group = session->internals.cand_group;
 
 			if (group == NULL)
