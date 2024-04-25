@@ -85,7 +85,8 @@ int _gnutls13_handshake_client(gnutls_session_t session)
 	case STATE99:
 	case STATE100:
 #ifdef TLS13_APPENDIX_D4
-		if (session->internals.priorities->tls13_compat_mode &&
+		if (!IS_DTLS(session) &&
+		    session->internals.priorities->tls13_compat_mode &&
 		    /* Key change is indicated by sending an EndOfEarlyData below */
 		    !(session->internals.hsk_flags &
 		      HSK_EARLY_DATA_IN_FLIGHT)) {
@@ -394,7 +395,8 @@ int _gnutls13_handshake_server(gnutls_session_t session)
 		FALLTHROUGH;
 	case STATE92:
 #ifdef TLS13_APPENDIX_D4
-		if (session->internals.priorities->tls13_compat_mode) {
+		if (!IS_DTLS(session) &&
+		    session->internals.priorities->tls13_compat_mode) {
 			ret = _gnutls_send_change_cipher_spec(session,
 							      AGAIN(STATE92));
 			STATE = STATE92;
@@ -426,7 +428,8 @@ int _gnutls13_handshake_server(gnutls_session_t session)
 #ifdef TLS13_APPENDIX_D4
 		/* don't send CCS twice: when HRR has already been
 		 * sent, CCS should have followed it (see above) */
-		if (session->internals.priorities->tls13_compat_mode &&
+		if (!IS_DTLS(session) &&
+		    session->internals.priorities->tls13_compat_mode &&
 		    !(session->internals.hsk_flags & HSK_HRR_SENT)) {
 			ret = _gnutls_send_change_cipher_spec(session,
 							      AGAIN(STATE100));
