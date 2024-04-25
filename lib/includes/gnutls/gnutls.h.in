@@ -1485,10 +1485,16 @@ void gnutls_record_cork(gnutls_session_t session);
 int gnutls_record_uncork(gnutls_session_t session, unsigned int flags);
 size_t gnutls_record_discard_queued(gnutls_session_t session);
 
-int gnutls_record_get_state(gnutls_session_t session, unsigned read,
-			    gnutls_datum_t *mac_key, gnutls_datum_t *IV,
-			    gnutls_datum_t *cipher_key,
-			    unsigned char seq_number[8]);
+#define gnutls_record_get_state(session, read, mac_key, IV, cipher_key, seq_number) \
+  gnutls_record_get_state_sn(session, read, mac_key, IV, cipher_key, NULL, \
+		  (read) ? EPOCH_READ_CURRENT : EPOCH_WRITE_CURRENT, seq_number)
+
+int gnutls_record_get_state_sn(gnutls_session_t session, unsigned read,
+			       gnutls_datum_t *mac_key, gnutls_datum_t *IV,
+			       gnutls_datum_t *cipher_key,
+			       gnutls_datum_t *sn_key,
+			       unsigned int epoch,
+			       unsigned char seq_number[8]);
 
 int gnutls_record_set_state(gnutls_session_t session, unsigned read,
 			    const unsigned char seq_number[8]);

@@ -1704,6 +1704,8 @@ void gnutls_alert_set_read_function(gnutls_session_t session,
  * @mac_key: the key used for MAC (if a MAC is used)
  * @IV: the initialization vector or nonce used
  * @cipher_key: the cipher key
+ * @sn_key: the sequence number key
+ * @epoch: the epoch to get the state from
  * @seq_number: A 64-bit sequence number
  *
  * This function will return the parameters of the current record state.
@@ -1717,20 +1719,17 @@ void gnutls_alert_set_read_function(gnutls_session_t session,
  *
  * Since 3.4.0
  **/
-int gnutls_record_get_state(gnutls_session_t session, unsigned read,
+int gnutls_record_get_state_sn(gnutls_session_t session, unsigned read,
 			    gnutls_datum_t *mac_key, gnutls_datum_t *IV,
 			    gnutls_datum_t *cipher_key,
+			    gnutls_datum_t *sn_key,
+			    unsigned int epoch,
 			    unsigned char seq_number[8])
 {
 	record_parameters_st *record_params;
 	record_state_st *record_state;
-	unsigned int epoch;
 	int ret;
 
-	if (read)
-		epoch = EPOCH_READ_CURRENT;
-	else
-		epoch = EPOCH_WRITE_CURRENT;
 
 	ret = _gnutls_epoch_get(session, epoch, &record_params);
 	if (ret < 0)
@@ -1759,10 +1758,16 @@ int gnutls_record_get_state(gnutls_session_t session, unsigned read,
 		cipher_key->size = record_state->key_size;
 	}
 
+        if (sn_key) {
+		sn_key->data = record_state->sn_key;
+		sn_key->size = record_state->sn_key_size;
+	}
+
 	if (seq_number)
 		_gnutls_write_uint64(record_state->sequence_number, seq_number);
 	return 0;
 }
+
 
 /**
  * gnutls_record_set_state:
