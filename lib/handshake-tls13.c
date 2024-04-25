@@ -597,9 +597,16 @@ int _gnutls13_handshake_server(gnutls_session_t session)
 		IMED_RET("recv finished", ret, 0);
 		FALLTHROUGH;
 	case STATE114:
+		if (IS_DTLS(session)) {
+			ret = gnutls_dtls13_send_ack(session);
+			STATE = STATE114;
+			IMED_RET("ack send", ret, 0);
+		}
+		FALLTHROUGH;
+	case STATE115:
 		/* If we did request a client certificate, then we can
 		 * only send the tickets here */
-		STATE = STATE114;
+		STATE = STATE115;
 
 		if (!(session->internals.hsk_flags & HSK_EARLY_START_USED)) {
 			ret = generate_rms_keys(session);
@@ -610,15 +617,15 @@ int _gnutls13_handshake_server(gnutls_session_t session)
 		IMED_RET_FATAL("set read app keys", ret, 0);
 
 		FALLTHROUGH;
-	case STATE115:
+	case STATE116:
 		if (!(session->internals.hsk_flags &
 		      (HSK_TLS13_TICKET_SENT | HSK_EARLY_START_USED)) &&
 		    !(session->internals.flags & GNUTLS_NO_AUTO_SEND_TICKET) &&
 		    _gnutls13_can_send_session_ticket(session)) {
 			ret = _gnutls13_send_session_ticket(
 				session, TLS13_TICKETS_TO_SEND,
-				AGAIN(STATE115));
-			STATE = STATE115;
+				AGAIN(STATE116));
+			STATE = STATE116;
 			IMED_RET("send session ticket", ret, 0);
 		}
 
