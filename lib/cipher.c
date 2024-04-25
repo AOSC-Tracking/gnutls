@@ -39,6 +39,7 @@
 #include "record.h"
 #include "constate.h"
 #include "mbuffers.h"
+#include "dtls13.h"
 #include "state.h"
 #include "random.h"
 
@@ -59,8 +60,9 @@ static int decrypt_packet_tls13(gnutls_session_t session,
 				record_parameters_st *params,
 				uint64_t sequence);
 
-static int encrypt_packet_tls13(gnutls_session_t session, uint8_t *cipher_data,
-				size_t cipher_size, gnutls_datum_t *plain,
+static int encrypt_packet_tls13(gnutls_session_t session,
+				mbuffer_st *bufel,
+				gnutls_datum_t *plain,
 				size_t pad_size, uint8_t type,
 				record_parameters_st *params);
 
@@ -86,10 +88,8 @@ int _gnutls_encrypt(gnutls_session_t session, const uint8_t *data,
 	if (vers && vers->tls13_sem) {
 		/* it fills the header, as it is included in the authenticated
 		 * data of the AEAD cipher. */
-		ret = encrypt_packet_tls13(session,
-					   _mbuffer_get_udata_ptr(bufel),
-					   _mbuffer_get_udata_size(bufel),
-					   &plaintext, min_pad, type, params);
+		ret = encrypt_packet_tls13(session, bufel, &plaintext,
+					   min_pad, type, params);
 		if (ret < 0)
 			return gnutls_assert_val(ret);
 	} else {
@@ -100,12 +100,29 @@ int _gnutls_encrypt(gnutls_session_t session, const uint8_t *data,
 			return gnutls_assert_val(ret);
 	}
 
-	if (IS_DTLS(session))
-		_gnutls_write_uint16(
-			ret, ((uint8_t *)_mbuffer_get_uhead_ptr(bufel)) + 11);
-	else
-		_gnutls_write_uint16(
-			ret, ((uint8_t *)_mbuffer_get_uhead_ptr(bufel)) + 3);
+	uint8_t *header = _mbuffer_get_uhead_ptr(bufel);
+	if (IS_DTLS(session)) {
+		if ((vers->id == GNUTLS_DTLS1_3 && params->cipher->id != GNUTLS_CIPHER_NULL)) {
+			/* DLTS1.3 encrypt sequence number, seq_num sizse 16 bit*/
+			uint16_t seq_num = (uint16_t)params->write.sequence_number;
+			int seq_num_len = header[0] & DTLS13_HEAD_SN_LEN_FLAG;
+
+			int rn = _dtls13_encrypt_seq_num(&seq_num,
+							  seq_num_len,
+							  _mbuffer_get_udata_ptr(bufel), ret,
+							  params, 0);
+			if (rn < 0)
+				return gnutls_assert_val(rn);
+			if (seq_num_len)
+				_gnutls_write_uint16(seq_num, header+1); //TODO:adjust the possition for CID
+			else
+				header[1] = seq_num;
+		} else {
+			_gnutls_write_uint16(ret, header+11);
+		}
+	} else {
+		_gnutls_write_uint16(ret, header+3);
+	}
 
 	_mbuffer_set_udata_size(bufel, ret);
 	_mbuffer_set_uhead_size(bufel, 0);
@@ -378,18 +395,22 @@ static int encrypt_packet(gnutls_session_t session, uint8_t *cipher_data,
 	return length;
 }
 
-static int encrypt_packet_tls13(gnutls_session_t session, uint8_t *cipher_data,
-				size_t cipher_size, gnutls_datum_t *plain,
+static int encrypt_packet_tls13(gnutls_session_t session,
+				mbuffer_st *bufel,
+				gnutls_datum_t *plain,
 				size_t pad_size, uint8_t type,
 				record_parameters_st *params)
 {
 	int ret;
+	uint8_t *cipher_data = _mbuffer_get_udata_ptr(bufel);
+	size_t cipher_size = _mbuffer_get_udata_size(bufel);
 	unsigned int tag_size = params->write.aead_tag_size;
 	const version_entry_st *ver = get_version(session);
 	uint8_t nonce[MAX_CIPHER_IV_SIZE];
 	unsigned iv_size = 0;
 	ssize_t max, total;
 	uint8_t aad[5];
+	size_t aad_size;
 	giovec_t auth_iov[1];
 	giovec_t iov[2];
 
@@ -433,13 +454,23 @@ static int encrypt_packet_tls13(gnutls_session_t session, uint8_t *cipher_data,
 	}
 
 	/* create authenticated data header */
-	aad[0] = GNUTLS_APPLICATION_DATA;
-	aad[1] = 0x03;
-	aad[2] = 0x03;
-	_gnutls_write_uint16(total + tag_size, &aad[3]);
+	if (session->internals.transport == GNUTLS_STREAM) {
+		aad[0] = GNUTLS_APPLICATION_DATA;
+		aad[1] = 0x03;
+		aad[2] = 0x03;
+		_gnutls_write_uint16(total+tag_size, &aad[3]);
+		aad_size = 5;
+	} else {
+		/* DTLS1.3 uses header as as (AE)AD */
+		uint8_t *header = _mbuffer_get_uhead_ptr(bufel);
+		int length_pos = (header[0] & DTLS13_HEAD_SN_LEN_FLAG) ? 3 : 2;
+		_gnutls_write_uint16(total+tag_size, &header[length_pos]); // Set length
+		aad_size =_mbuffer_get_uhead_size(bufel);
+		memcpy(aad, header, aad_size);
+	}
 
 	auth_iov[0].iov_base = aad;
-	auth_iov[0].iov_len = sizeof(aad);
+	auth_iov[0].iov_len = aad_size;
 
 	iov[0].iov_base = plain->data;
 	iov[0].iov_len = plain->size;
@@ -758,6 +789,7 @@ static int decrypt_packet_tls13(gnutls_session_t session,
 	unsigned j;
 	volatile unsigned length_set;
 	uint8_t aad[5];
+	ssize_t aad_size;
 
 	if (unlikely(ver == NULL))
 		return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
@@ -800,13 +832,38 @@ static int decrypt_packet_tls13(gnutls_session_t session,
 		return gnutls_assert_val(GNUTLS_E_DECRYPTION_FAILED);
 	}
 
-	aad[0] = GNUTLS_APPLICATION_DATA;
-	aad[1] = 0x03;
-	aad[2] = 0x03;
-	_gnutls_write_uint16(ciphertext->size, &aad[3]);
+	if (session->internals.transport == GNUTLS_STREAM) {
+		aad[0] = GNUTLS_APPLICATION_DATA;
+		aad[1] = 0x03;
+		aad[2] = 0x03;
+		_gnutls_write_uint16(ciphertext->size, &aad[3]);
+		aad_size = 5;
+	} else {
+		/* Deserialize the DTLS1.3 Header */
+		aad[0] = params->dtls13_hdr;
+		aad_size = 1;
+
+		/* Connection Id will be resolved here */
+
+		if (params->dtls13_hdr & DTLS13_HEAD_SN_LEN_FLAG) {
+			_gnutls_write_uint16(sequence, &aad[aad_size]);
+			aad_size += 2;
+		} else {
+			aad[aad_size] = sequence;
+			aad_size++;
+		}
+
+		if(params->dtls13_hdr & DTLS13_HEAD_LENGTH_FLAG) {
+			_gnutls_write_uint16(length_to_decrypt, &aad[aad_size]);
+			aad_size += 2;
+		}
+	}
+
+	if (aad_size > (ssize_t)sizeof(aad))
+		return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 
 	ret = gnutls_aead_cipher_decrypt(&params->read.ctx.aead, nonce, iv_size,
-					 aad, sizeof(aad), tag_size,
+					 aad, aad_size, tag_size,
 					 ciphertext->data, length_to_decrypt,
 					 plain->data, &length);
 	if (unlikely(ret < 0))

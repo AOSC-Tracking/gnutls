@@ -38,6 +38,8 @@ struct record_parameters_st {
 	uint64_t dtls_sw_next;
 	unsigned dtls_sw_have_recv;
 	unsigned epoch;
+
+	uint8_t dtls13_hdr;
 };
 
 #define gnutls_assert_val(x) x
