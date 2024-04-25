@@ -2698,6 +2698,13 @@ static int set_ciphersuite_list(gnutls_priority_t priority_cache)
 				tlsmin = vers;
 		} else { /* dtls */
 			tls_sig_sem |= vers->tls_sig_sem;
+			if (vers->tls13_sem)
+				have_tls13 = 1;
+
+			if (vers->id == GNUTLS_DTLS1_2)
+				have_tls12 = 1;
+			else if (vers->id < GNUTLS_DTLS1_2)
+				have_pre_tls12 = 1;
 
 			/* we need to introduce similar handling to above
 			 * when DTLS1.3 is supported */

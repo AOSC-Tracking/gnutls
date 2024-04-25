@@ -463,15 +463,14 @@ int _gnutls_negotiate_version(gnutls_session_t session, uint8_t major,
 	 * TLS 1.2 is handled separately because it is always advertised under TLS 1.3 or later */
 	if (aversion == NULL ||
 	    _gnutls_nversion_is_supported(session, major, minor) == 0) {
-		if (aversion && aversion->id == GNUTLS_TLS1_2) {
+		if (aversion && (aversion->id == GNUTLS_TLS1_2 || aversion->id == GNUTLS_DTLS1_2)) {
 			vers = _gnutls_version_max(session);
 			if (unlikely(vers == NULL))
 				return gnutls_assert_val(
 					GNUTLS_E_NO_CIPHER_SUITES);
 
-			if (vers->id >= GNUTLS_TLS1_2) {
-				session->security_parameters.pversion =
-					aversion;
+			if (vers->id >= GNUTLS_TLS1_2 || vers->id >= GNUTLS_DTLS1_2) {
+				session->security_parameters.pversion = aversion;
 				return 0;
 			}
 		}
@@ -1974,9 +1973,15 @@ static int read_server_hello(gnutls_session_t session, uint8_t *data,
 	if (unlikely(vers == NULL))
 		return gnutls_assert_val(GNUTLS_E_UNSUPPORTED_VERSION_PACKET);
 	if (vers->tls13_sem) {
-		if (major != 0x03 || minor != 0x03)
-			return gnutls_assert_val(
+		if (vers->transport == GNUTLS_STREAM) {
+			if (major != 0x03 || minor != 0x03) //TLS 1.2
+				return gnutls_assert_val(
 				GNUTLS_E_UNSUPPORTED_VERSION_PACKET);
+		} else {
+			if (major != 0xfe || minor != 0xfd) //DTLS 1.2
+				return gnutls_assert_val(
+				GNUTLS_E_UNSUPPORTED_VERSION_PACKET);
+		}
 	}
 
 	if (_gnutls_nversion_is_supported(session, vers->major, vers->minor) ==
@@ -2418,8 +2423,13 @@ int _gnutls_send_server_hello(gnutls_session_t session, int again)
 			return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 
 		if (vers->tls13_sem) {
-			vbytes[0] = 0x03; /* TLS1.2 */
-			vbytes[1] = 0x03;
+			if (IS_DTLS(session)) {
+				vbytes[0] = 0xfe; /* DTLS1.2 */
+				vbytes[1] = 0xfd;
+			} else {
+				vbytes[0] = 0x03; /* TLS1.2 */
+				vbytes[1] = 0x03;
+			}
 			extflag |= GNUTLS_EXT_FLAG_TLS13_SERVER_HELLO;
 		} else {
 			vbytes[0] = vers->major;
