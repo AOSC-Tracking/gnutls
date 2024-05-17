@@ -73,60 +73,58 @@ static int _gnutls_server_name_recv_params(gnutls_session_t session,
 	uint16_t len, type;
 	gnutls_datum_t name;
 
-	if (session->security_parameters.entity == GNUTLS_SERVER) {
-		DECR_LENGTH_RET(data_size, 2,
-				GNUTLS_E_UNEXPECTED_PACKET_LENGTH);
-		len = _gnutls_read_uint16(data);
-		if (len == 0)
+	if (session->security_parameters.entity != GNUTLS_SERVER)
+		return 0;
+
+	DECR_LENGTH_RET(data_size, 2, GNUTLS_E_UNEXPECTED_PACKET_LENGTH);
+	len = _gnutls_read_uint16(data);
+	if (len == 0)
+		return gnutls_assert_val(GNUTLS_E_UNEXPECTED_PACKET_LENGTH);
+
+	if (len != data_size) {
+		gnutls_assert();
+		return GNUTLS_E_UNEXPECTED_PACKET_LENGTH;
+	}
+
+	p = data + 2;
+
+	while (data_size > 0) {
+		DECR_LEN(data_size, 1);
+		type = *p;
+		p++;
+
+		DECR_LEN(data_size, 2);
+		len = _gnutls_read_uint16(p);
+		p += 2;
+
+		if (len == 0) {
+			_gnutls_handshake_log(
+				"HSK[%p]: Received server name size of zero\n",
+				session);
 			return gnutls_assert_val(
 				GNUTLS_E_UNEXPECTED_PACKET_LENGTH);
-
-		if (len != data_size) {
-			gnutls_assert();
-			return GNUTLS_E_UNEXPECTED_PACKET_LENGTH;
 		}
 
-		p = data + 2;
+		DECR_LEN(data_size, len);
 
-		while (data_size > 0) {
-			DECR_LEN(data_size, 1);
-			type = *p;
-			p++;
-
-			DECR_LEN(data_size, 2);
-			len = _gnutls_read_uint16(p);
-			p += 2;
-
-			if (len == 0) {
+		if (type == 0) { /* NAME_DNS */
+			if (!_gnutls_dnsname_is_valid((char *)p, len)) {
 				_gnutls_handshake_log(
-					"HSK[%p]: Received server name size of zero\n",
-					session);
+					"HSK[%p]: Server name is not acceptable: '%.*s'\n",
+					session, (int)len, p);
 				return gnutls_assert_val(
-					GNUTLS_E_UNEXPECTED_PACKET_LENGTH);
+					GNUTLS_E_RECEIVED_DISALLOWED_NAME);
 			}
 
-			DECR_LEN(data_size, len);
+			name.data = (void *)p;
+			name.size = len;
 
-			if (type == 0) { /* NAME_DNS */
-				if (!_gnutls_dnsname_is_valid((char *)p, len)) {
-					_gnutls_handshake_log(
-						"HSK[%p]: Server name is not acceptable: '%.*s'\n",
-						session, (int)len, p);
-					return gnutls_assert_val(
-						GNUTLS_E_RECEIVED_DISALLOWED_NAME);
-				}
-
-				name.data = (void *)p;
-				name.size = len;
-
-				_gnutls_hello_ext_unset_priv(
-					session, GNUTLS_EXTENSION_SERVER_NAME);
-				return _gnutls_hello_ext_set_datum(
-					session, GNUTLS_EXTENSION_SERVER_NAME,
-					&name);
-			}
-			p += len;
+			_gnutls_hello_ext_unset_priv(
+				session, GNUTLS_EXTENSION_SERVER_NAME);
+			return _gnutls_hello_ext_set_datum(
+				session, GNUTLS_EXTENSION_SERVER_NAME, &name);
 		}
+		p += len;
 	}
 
 	return 0;
@@ -147,38 +145,37 @@ static int _gnutls_server_name_send_params(gnutls_session_t session,
 
 	/* this function sends the client extension data (dnsname)
 	 */
-	if (session->security_parameters.entity == GNUTLS_CLIENT) {
-		if (name.size == 0)
-			return 0;
-
-		/* uint8_t + uint16_t + size
-		 */
-		total_size = 2 + 1 + 2 + name.size;
-
-		/* UINT16: write total size of all names
-		 */
-		ret = _gnutls_buffer_append_prefix(extdata, 16, total_size - 2);
-		if (ret < 0)
-			return gnutls_assert_val(ret);
-
-		/* UINT8: type of this extension
-		 * UINT16: size of the first name
-		 * LEN: the actual server name.
-		 */
-		ret = _gnutls_buffer_append_prefix(extdata, 8, 0);
-		if (ret < 0)
-			return gnutls_assert_val(ret);
-
-		_gnutls_debug_log("HSK[%p]: sent server name: '%.*s'\n",
-				  session, name.size, name.data);
-
-		ret = _gnutls_buffer_append_data_prefix(extdata, 16, name.data,
-							name.size);
-		if (ret < 0)
-			return gnutls_assert_val(ret);
-	} else {
+	if (session->security_parameters.entity != GNUTLS_CLIENT)
 		return 0;
-	}
+
+	if (name.size == 0)
+		return 0;
+
+	/* uint8_t + uint16_t + size
+	 */
+	total_size = 2 + 1 + 2 + name.size;
+
+	/* UINT16: write total size of all names
+	 */
+	ret = _gnutls_buffer_append_prefix(extdata, 16, total_size - 2);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	/* UINT8: type of this extension
+	 * UINT16: size of the first name
+	 * LEN: the actual server name.
+	 */
+	ret = _gnutls_buffer_append_prefix(extdata, 8, 0);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	_gnutls_debug_log("HSK[%p]: sent server name: '%.*s'\n", session,
+			  name.size, name.data);
+
+	ret = _gnutls_buffer_append_data_prefix(extdata, 16, name.data,
+						name.size);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
 
 	return total_size;
 }
