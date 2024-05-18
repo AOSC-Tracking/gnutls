@@ -108,7 +108,8 @@ static int _gnutls_server_name_recv_params(gnutls_session_t session,
 		DECR_LEN(data_size, len);
 
 		if (type == 0) { /* NAME_DNS */
-			if (!_gnutls_dnsname_is_valid((char *)p, len)) {
+			uint16_t i;
+			for (i = 0; i < len; ++i) if (((char *)p)[i] == 0) {
 				_gnutls_handshake_log(
 					"HSK[%p]: Server name is not acceptable: '%.*s'\n",
 					session, (int)len, p);
