@@ -1503,12 +1503,13 @@ static inline int cfg_apply(struct cfg *cfg, struct ini_ctx *ctx)
 
 /* This function parses the global section of the configuration file.
  */
-static int global_ini_handler(void *ctx, const char *section, const char *name,
+static int global_ini_handler(void *_ctx, const char *section, const char *name,
 			      const char *value)
 {
 	char *p;
 	char str[MAX_ALGO_NAME];
-	struct cfg *cfg = ctx;
+	struct ini_ctx *ctx = _ctx;
+	struct cfg *cfg = &ctx->cfg;
 
 	if (section != NULL && c_strcasecmp(section, GLOBAL_SECTION) == 0) {
 		if (c_strcasecmp(name, "override-mode") == 0) {
@@ -1571,6 +1572,8 @@ static bool override_allowed(bool allowlisting, const char *name)
 	return true;
 }
 
+static inline bool load_system_priority_file(struct ini_ctx *ctx, const char *file);
+
 /* This function parses a gnutls configuration file.  Updating internal settings
  * according to the parsed configuration is done by cfg_apply.
  */
@@ -1583,6 +1586,7 @@ static int cfg_ini_handler(void *_ctx, const char *section, const char *name,
 	char str[MAX_ALGO_NAME];
 	struct ini_ctx *ctx = _ctx;
 	struct cfg *cfg = &ctx->cfg;
+	struct stat sb;
 
 	/* Note that we intentionally overwrite the value above; inih does
 	 * not use that value after we handle it. */
@@ -2084,6 +2088,21 @@ static int cfg_ini_handler(void *_ctx, const char *section, const char *name,
 			if (fail_on_invalid_config)
 				return 0;
 		}
+	} else if (c_strcasecmp(section, "includes") == 0) {
+		if (c_strcasecmp(name, "file-optional") == 0) {
+			if (stat(system_priority_file, &sb) == 0) {
+				return load_system_priority_file(ctx, value);
+			}
+			else {
+				return 1;
+			}
+		} else if (c_strcasecmp(name, "file-required") == 0) {
+			return load_system_priority_file(ctx, value);
+		} else {
+			_gnutls_debug_log("unknown parameter %s\n", name);
+			if (fail_on_invalid_config)
+				return 0;
+		}
 	} else if (c_strcasecmp(section, GLOBAL_SECTION) != 0) {
 		_gnutls_debug_log("cfg: unknown section %s\n", section);
 		if (fail_on_invalid_config)
@@ -2229,18 +2248,15 @@ update_system_wide_priority_string(void)
 /* Returns false on parse error, otherwise true.
  * The system_wide_config must be locked for writing.
  */
-static inline bool load_system_priority_file(void)
+static inline bool load_system_priority_file(struct ini_ctx *ctx, const char *file)
 {
 	int err;
 	FILE *fp;
-	struct ini_ctx ctx;
 
-	cfg_init(&system_wide_config);
-
-	fp = fopen(system_priority_file, "re");
+	fp = fopen(file, "re");
 	if (fp == NULL) {
 		_gnutls_debug_log("cfg: unable to open: %s: %d\n",
-				  system_priority_file, errno);
+				  file, errno);
 		return true;
 	}
 
@@ -2249,26 +2265,20 @@ static inline bool load_system_priority_file(void)
 	 * and then the other sections,
 	 * because the [global] section modifies the parsing behavior.
 	 */
-	ini_ctx_init(&ctx);
-	err = ini_parse_file(fp, global_ini_handler, &ctx);
+	err = ini_parse_file(fp, global_ini_handler, ctx);
 	if (!err) {
 		if (fseek(fp, 0L, SEEK_SET) < 0) {
-			_gnutls_debug_log("cfg: unable to rewind: %s\n",
-					  system_priority_file);
+			_gnutls_debug_log("cfg: unable to rewind: %s\n", file);
 			if (fail_on_invalid_config)
 				exit(1);
 		}
-		err = ini_parse_file(fp, cfg_ini_handler, &ctx);
+		err = ini_parse_file(fp, cfg_ini_handler, ctx);
 	}
 	fclose(fp);
 	if (err) {
-		ini_ctx_deinit(&ctx);
-		_gnutls_debug_log("cfg: unable to parse: %s: %d\n",
-				  system_priority_file, err);
+		_gnutls_debug_log("cfg: unable to parse: %s: %d\n", file, err);
 		return false;
 	}
-	cfg_apply(&system_wide_config, &ctx);
-	ini_ctx_deinit(&ctx);
 	return true;
 }
 
@@ -2318,9 +2328,17 @@ static int _gnutls_update_system_priorities(bool defer_system_wide)
 			(system_priority_last_mod == sb.st_mtime);
 
 	if (!system_priority_file_loaded) {
-		config_parse_error = !load_system_priority_file();
-		if (config_parse_error)
+		struct ini_ctx ctx;
+		cfg_init(&system_wide_config);
+		ini_ctx_init(&ctx);
+		config_parse_error = !load_system_priority_file(&ctx, system_priority_file);
+		if (config_parse_error) {
+			ini_ctx_deinit(&ctx);
 			goto out;
+		}
+		cfg_apply(&system_wide_config, &ctx);
+		ini_ctx_deinit(&ctx);
+
 		_gnutls_debug_log("cfg: loaded system config %s mtime %lld\n",
 				  system_priority_file,
 				  (unsigned long long)sb.st_mtime);
