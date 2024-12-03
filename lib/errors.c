@@ -63,7 +63,7 @@ static const gnutls_error_entry error_entries[] = {
 		    GNUTLS_E_UNEXPECTED_PACKET_LENGTH),
 	ERROR_ENTRY(N_("A TLS record packet with invalid length was received."),
 		    GNUTLS_E_RECORD_OVERFLOW),
-	ERROR_ENTRY(N_("The TLS connection was not properly terminated."),
+	ERROR_ENTRY(N_("The TLS connection was improperly terminated."),
 		    GNUTLS_E_PREMATURE_TERMINATION),
 	ERROR_ENTRY(
 		N_("The specified session has been invalidated for some reason."),
