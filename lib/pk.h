@@ -40,12 +40,12 @@ extern gnutls_crypto_pk_st _gnutls_pk_ops;
 	_gnutls_pk_ops.verify_priv_params(algo, params)
 #define _gnutls_pk_verify_pub_params(algo, params) \
 	_gnutls_pk_ops.verify_pub_params(algo, params)
-#define _gnutls_pk_derive(algo, out, pub, priv) \
-	_gnutls_pk_ops.derive(algo, out, pub, priv, NULL, 0)
-#define _gnutls_pk_derive_nonce(algo, out, pub, priv, nonce) \
-	_gnutls_pk_ops.derive(algo, out, pub, priv, nonce, 0)
+#define _gnutls_pk_derive(algo, out, pub, priv, flags) \
+	_gnutls_pk_ops.derive(algo, out, pub, priv, NULL, flags)
+#define _gnutls_pk_derive_nonce(algo, out, pub, priv, nonce, flags) \
+	_gnutls_pk_ops.derive(algo, out, pub, priv, nonce, flags)
 #define _gnutls_pk_derive_tls13(algo, out, pub, priv) \
-	_gnutls_pk_ops.derive(algo, out, pub, priv, NULL, PK_DERIVE_TLS13)
+	_gnutls_pk_derive(algo, out, pub, priv, GNUTLS_PK_FLAG_DERIVE_TLS13)
 #define _gnutls_pk_encaps(algo, ciphertext, shared_secret, pub) \
 	_gnutls_pk_ops.encaps(algo, ciphertext, shared_secret, pub)
 #define _gnutls_pk_decaps(algo, shared_secret, ciphertext, priv) \
