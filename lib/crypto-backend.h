@@ -236,14 +236,21 @@ typedef struct {
 /**
  * gnutls_pk_flag_t:
  * @GNUTLS_PK_FLAG_NONE: No flag.
+ * @GNUTLS_PK_FLAG_PROVABLE: Use provable key generation.
+ * @GNUTLS_PK_FLAG_REPRODUCIBLE: Use reproducible signature generation.
+ * @GNUTLS_PK_FLAG_RSA_PSS_FIXED_SALT_LENGTH: Require RSA-PSS salt length to be the same as the hash output size.
+ * @GNUTLS_PK_FLAG_DERIVE_TLS13: The resulting shared secret will be zero-padded in compliance with TLS 1.3
+ * @GNUTLS_PK_FLAG_SELF_TEST: The PK operation is being used in self-tests.
  *
  * Enumeration of public-key flag.
  */
 typedef enum {
 	GNUTLS_PK_FLAG_NONE = 0,
-	GNUTLS_PK_FLAG_PROVABLE = 1,
-	GNUTLS_PK_FLAG_REPRODUCIBLE = 2,
-	GNUTLS_PK_FLAG_RSA_PSS_FIXED_SALT_LENGTH = 4
+	GNUTLS_PK_FLAG_PROVABLE = 1 << 0,
+	GNUTLS_PK_FLAG_REPRODUCIBLE = 1 << 1,
+	GNUTLS_PK_FLAG_RSA_PSS_FIXED_SALT_LENGTH = 1 << 2,
+	GNUTLS_PK_FLAG_DERIVE_TLS13 = 1 << 3,
+	GNUTLS_PK_FLAG_SELF_TEST = 1 << 4
 } gnutls_pk_flag_t;
 
 #define FIX_SIGN_PARAMS(params, flags, dig)                            \
@@ -408,7 +415,6 @@ typedef struct gnutls_crypto_pk {
 	int (*pk_fixup_private_params)(gnutls_pk_algorithm_t,
 				       gnutls_direction_t,
 				       gnutls_pk_params_st *);
-#define PK_DERIVE_TLS13 1
 	int (*derive)(gnutls_pk_algorithm_t, gnutls_datum_t *out,
 		      const gnutls_pk_params_st *priv,
 		      const gnutls_pk_params_st *pub,

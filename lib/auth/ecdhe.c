@@ -99,7 +99,8 @@ static int calc_ecdh_key(gnutls_session_t session, gnutls_datum_t *psk_key,
 	pub.curve = ecurve->id;
 
 	ret = _gnutls_pk_derive(ecurve->pk, &tmp_dh_key,
-				&session->key.proto.tls12.ecdh.params, &pub);
+				&session->key.proto.tls12.ecdh.params, &pub,
+				GNUTLS_PK_FLAG_NONE);
 	if (ret < 0) {
 		ret = gnutls_assert_val(ret);
 		goto cleanup;

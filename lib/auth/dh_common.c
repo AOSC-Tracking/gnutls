@@ -85,7 +85,8 @@ int _gnutls_proc_dh_common_client_kx(gnutls_session_t session, uint8_t *data,
 
 	/* calculate the key after calculating the message */
 	ret = _gnutls_pk_derive(GNUTLS_PK_DH, &tmp_dh_key,
-				&session->key.proto.tls12.dh.params, &peer_pub);
+				&session->key.proto.tls12.dh.params, &peer_pub,
+				GNUTLS_PK_FLAG_NONE);
 	if (ret < 0) {
 		gnutls_assert();
 		goto error;
@@ -151,7 +152,8 @@ int _gnutls_gen_dh_common_client_kx_int(gnutls_session_t session,
 
 	/* calculate the key after calculating the message */
 	ret = _gnutls_pk_derive(GNUTLS_PK_DH, &tmp_dh_key,
-				&session->key.proto.tls12.dh.params, &peer_pub);
+				&session->key.proto.tls12.dh.params, &peer_pub,
+				GNUTLS_PK_FLAG_NONE);
 	if (ret < 0) {
 		gnutls_assert();
 		goto error;

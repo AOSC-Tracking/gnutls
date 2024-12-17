@@ -36,7 +36,8 @@ static int _gnutls_gost_vko_key(gnutls_pk_params_st *pub,
 	gnutls_datum_t tmp_vko_key;
 	int ret;
 
-	ret = _gnutls_pk_derive_nonce(pub->algo, &tmp_vko_key, priv, pub, ukm);
+	ret = _gnutls_pk_derive_nonce(pub->algo, &tmp_vko_key, priv, pub, ukm,
+				      GNUTLS_PK_FLAG_NONE);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
