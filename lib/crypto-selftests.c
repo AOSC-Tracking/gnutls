@@ -29,6 +29,7 @@
 #include "errors.h"
 #include "random.h"
 #include "crypto.h"
+#include "crypto-api.h"
 #include <nettle/sha3.h>
 
 #define STR(tag, tag_size, val) \
@@ -3227,8 +3228,9 @@ static int test_pbkdf2(gnutls_mac_algorithm_t mac,
 		salt.data = (void *)vectors[i].salt;
 		salt.size = vectors[i].salt_size;
 
-		ret = gnutls_pbkdf2(mac, &key, &salt, vectors[i].iter_count,
-				    output, vectors[i].output_size);
+		ret = _gnutls_pbkdf2(mac, &key, &salt, vectors[i].iter_count,
+				     output, vectors[i].output_size,
+				     flags | GNUTLS_KDF_FLAG_SELF_TEST);
 		if (ret < 0) {
 			_gnutls_debug_log("error calculating PBKDF2: MAC-%s\n",
 					  gnutls_mac_get_name(mac));
