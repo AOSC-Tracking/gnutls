@@ -1493,6 +1493,53 @@ static inline int eddsa_sign(gnutls_pk_algorithm_t algo, const uint8_t *pub,
 	}
 }
 
+#ifdef ENABLE_FIPS140
+
+GNUTLS_ONCE(eddsa_self_test_once);
+
+static void eddsa_self_test_once_init(void)
+{
+	int ret;
+	gnutls_fips140_context_t context = NULL;
+
+	/* Push a temporary FIPS context because _gnutls_pk_sign or
+	 * _gnutls_pk_verify called from gnutls_pk_self_test will mark
+	 * the parent operation non-approved.
+	 */
+	ret = gnutls_fips140_context_init(&context);
+	if (ret < 0)
+		goto cleanup;
+
+	ret = gnutls_fips140_push_context(context);
+	if (ret < 0) {
+		gnutls_fips140_context_deinit(context);
+		context = NULL;
+		goto cleanup;
+	}
+
+	ret = gnutls_pk_self_test(0, GNUTLS_PK_EDDSA_ED25519);
+	if (ret < 0)
+		goto cleanup;
+
+	ret = gnutls_pk_self_test(0, GNUTLS_PK_EDDSA_ED448);
+	if (ret < 0)
+		goto cleanup;
+
+cleanup:
+	if (context) {
+		if (unlikely(gnutls_fips140_pop_context() < 0))
+			ret = GNUTLS_E_INTERNAL_ERROR;
+		gnutls_fips140_context_deinit(context);
+	}
+	if (ret < 0) {
+		_gnutls_switch_lib_state(LIB_STATE_ERROR);
+		_gnutls_audit_log(NULL,
+				  "FIPS140-2 self testing for EdDSA failed\n");
+	}
+}
+
+#endif /* ENABLE_FIPS140 */
+
 /* This is the lower-level part of privkey_sign_raw_data().
  *
  * It accepts data in the appropriate hash form, i.e., DigestInfo
@@ -1534,6 +1581,15 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_EDDSA_ED25519: /* we do EdDSA */
 	case GNUTLS_PK_EDDSA_ED448: {
 		const gnutls_ecc_curve_entry_st *e;
+
+#ifdef ENABLE_FIPS140
+		if (_gnutls_fips_mode_enabled() &&
+		    (sign_params->flags & GNUTLS_PK_FLAG_SELF_TEST) == 0) {
+			(void)gnutls_once(&eddsa_self_test_once,
+					  eddsa_self_test_once_init);
+			FAIL_IF_LIB_ERROR;
+		}
+#endif
 
 		if (unlikely(get_eddsa_curve(algo) != pk_params->curve)) {
 			ret = gnutls_assert_val(GNUTLS_E_ECC_UNSUPPORTED_CURVE);
@@ -2053,6 +2109,15 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_EDDSA_ED25519: /* we do EdDSA */
 	case GNUTLS_PK_EDDSA_ED448: {
 		const gnutls_ecc_curve_entry_st *e;
+
+#ifdef ENABLE_FIPS140
+		if (_gnutls_fips_mode_enabled() &&
+		    (sign_params->flags & GNUTLS_PK_FLAG_SELF_TEST) == 0) {
+			(void)gnutls_once(&eddsa_self_test_once,
+					  eddsa_self_test_once_init);
+			FAIL_IF_LIB_ERROR;
+		}
+#endif
 
 		if (unlikely(get_eddsa_curve(algo) != pk_params->curve)) {
 			ret = gnutls_assert_val(GNUTLS_E_ECC_UNSUPPORTED_CURVE);
