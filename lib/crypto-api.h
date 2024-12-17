@@ -53,4 +53,8 @@ int _gnutls_hkdf_expand(gnutls_mac_algorithm_t mac, const gnutls_datum_t *key,
 			const gnutls_datum_t *info, void *output,
 			size_t length);
 
+int _gnutls_pbkdf2(gnutls_mac_algorithm_t mac, const gnutls_datum_t *key,
+		   const gnutls_datum_t *salt, unsigned iter_count,
+		   void *output, size_t length, gnutls_kdf_flag_t flags);
+
 #endif /* GNUTLS_LIB_CRYPTO_API_H */

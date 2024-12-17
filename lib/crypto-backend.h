@@ -75,6 +75,18 @@ typedef struct {
 	int (*exists)(gnutls_digest_algorithm_t);
 } gnutls_crypto_digest_st;
 
+/**
+ * gnutls_kdf_flag_t:
+ * @GNUTLS_KDF_FLAG_NONE: No flag.
+ * @GNUTLS_KDF_FLAG_SELF_TEST: The KDF operation is being used in self-tests.
+ *
+ * Enumeration of KDF flag.
+ */
+typedef enum {
+	GNUTLS_KDF_FLAG_NONE = 0,
+	GNUTLS_KDF_FLAG_SELF_TEST = 1 << 0
+} gnutls_kdf_flag_t;
+
 typedef struct {
 	int (*hkdf_extract)(gnutls_mac_algorithm_t, const void *key,
 			    size_t keysize, const void *salt, size_t saltsize,
@@ -84,7 +96,7 @@ typedef struct {
 			   void *output, size_t length);
 	int (*pbkdf2)(gnutls_mac_algorithm_t, const void *key, size_t keysize,
 		      const void *salt, size_t saltsize, unsigned iter_count,
-		      void *output, size_t length);
+		      void *output, size_t length, gnutls_kdf_flag_t flags);
 } gnutls_crypto_kdf_st;
 
 typedef struct gnutls_crypto_rnd {

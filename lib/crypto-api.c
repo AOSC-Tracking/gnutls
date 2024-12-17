@@ -2150,6 +2150,22 @@ int gnutls_hkdf_expand(gnutls_mac_algorithm_t mac, const gnutls_datum_t *key,
 	return ret;
 }
 
+/* Same as @gnutls_pbkdf2 but without changing FIPS context, but accepts FLAGS */
+int _gnutls_pbkdf2(gnutls_mac_algorithm_t mac, const gnutls_datum_t *key,
+		   const gnutls_datum_t *salt, unsigned iter_count,
+		   void *output, size_t length, gnutls_kdf_flag_t flags)
+{
+	/* MD5 is only allowed internally for TLS */
+	if (!is_mac_algo_allowed(mac)) {
+		_gnutls_switch_fips_state(GNUTLS_FIPS140_OP_ERROR);
+		return gnutls_assert_val(GNUTLS_E_UNWANTED_ALGORITHM);
+	}
+
+	return _gnutls_kdf_ops.pbkdf2(mac, key->data, key->size, salt->data,
+				      salt->size, iter_count, output, length,
+				      flags);
+}
+
 /**
  * gnutls_pbkdf2:
  * @mac: the mac algorithm used internally
@@ -2173,11 +2189,7 @@ int gnutls_pbkdf2(gnutls_mac_algorithm_t mac, const gnutls_datum_t *key,
 	int ret;
 	bool not_approved = false;
 
-	/* MD5 is only allowed internally for TLS */
-	if (!is_mac_algo_allowed(mac)) {
-		_gnutls_switch_fips_state(GNUTLS_FIPS140_OP_ERROR);
-		return gnutls_assert_val(GNUTLS_E_UNWANTED_ALGORITHM);
-	} else if (!is_mac_algo_hmac_approved_in_fips(mac)) {
+	if (!is_mac_algo_hmac_approved_in_fips(mac)) {
 		/* ACVP only allows HMAC used with PBKDF2:
 		 * https://pages.nist.gov/ACVP/draft-celi-acvp-pbkdf.html
 		 */
@@ -2199,8 +2211,8 @@ int gnutls_pbkdf2(gnutls_mac_algorithm_t mac, const gnutls_datum_t *key,
 		not_approved = true;
 	}
 
-	ret = _gnutls_kdf_ops.pbkdf2(mac, key->data, key->size, salt->data,
-				     salt->size, iter_count, output, length);
+	ret = _gnutls_pbkdf2(mac, key, salt, iter_count, output, length,
+			     GNUTLS_KDF_FLAG_NONE);
 	if (ret < 0) {
 		_gnutls_switch_fips_state(GNUTLS_FIPS140_OP_ERROR);
 	} else if (not_approved) {
