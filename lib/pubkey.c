@@ -2210,6 +2210,9 @@ int gnutls_pubkey_verify_data2(gnutls_pubkey_t pubkey,
 	if (flags & GNUTLS_VERIFY_RSA_PSS_FIXED_SALT_LENGTH) {
 		params.flags |= GNUTLS_PK_FLAG_RSA_PSS_FIXED_SALT_LENGTH;
 	}
+	if (flags & GNUTLS_VERIFY_SELF_TEST) {
+		params.flags |= GNUTLS_PK_FLAG_SELF_TEST;
+	}
 
 	ret = pubkey_verify_data(se, me, data, signature, &pubkey->params,
 				 &params, flags);

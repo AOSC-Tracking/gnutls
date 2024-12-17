@@ -258,6 +258,9 @@ typedef enum {
 		if ((flags) & GNUTLS_PRIVKEY_FLAG_REPRODUCIBLE) {      \
 			(params).flags |= GNUTLS_PK_FLAG_REPRODUCIBLE; \
 		}                                                      \
+		if ((flags) & GNUTLS_PRIVKEY_FLAG_SELF_TEST) {         \
+			(params).flags |= GNUTLS_PK_FLAG_SELF_TEST;    \
+		}                                                      \
 		if ((params).pk == GNUTLS_PK_DSA ||                    \
 		    (params).pk == GNUTLS_PK_ECDSA) {                  \
 			(params).dsa_dig = (dig);                      \

@@ -378,7 +378,7 @@ static int test_sig(gnutls_pk_algorithm_t pk, unsigned bits,
 	gnutls_datum_t sig = { NULL, 0 };
 	gnutls_pubkey_t pub = NULL;
 	char param_name[32];
-	unsigned vflags = 0;
+	unsigned vflags = GNUTLS_VERIFY_SELF_TEST;
 
 	if (sigalgo == GNUTLS_SIGN_GOST_94)
 		vflags |= GNUTLS_VERIFY_ALLOW_BROKEN;
@@ -480,7 +480,9 @@ static int test_sig(gnutls_pk_algorithm_t pk, unsigned bits,
 		goto cleanup;
 	}
 
-	ret = gnutls_privkey_sign_data2(key, sigalgo, 0, &signed_data, &sig);
+	ret = gnutls_privkey_sign_data2(key, sigalgo,
+					GNUTLS_PRIVKEY_FLAG_SELF_TEST,
+					&signed_data, &sig);
 	if (ret < 0) {
 		gnutls_assert();
 		goto cleanup;
@@ -531,7 +533,7 @@ static int test_known_sig(gnutls_pk_algorithm_t pk, unsigned bits,
 	gnutls_pubkey_t pub = NULL;
 	gnutls_privkey_t key;
 	char param_name[32];
-	unsigned vflags = 0;
+	unsigned vflags = GNUTLS_VERIFY_SELF_TEST;
 
 	if (pk == GNUTLS_PK_EC || pk == GNUTLS_PK_GOST_01 ||
 	    pk == GNUTLS_PK_GOST_12_256 || pk == GNUTLS_PK_GOST_12_512 ||
@@ -569,7 +571,9 @@ static int test_known_sig(gnutls_pk_algorithm_t pk, unsigned bits,
 		goto cleanup;
 	}
 
-	ret = gnutls_privkey_sign_data(key, dig, flags, &signed_data, &sig);
+	ret = gnutls_privkey_sign_data(key, dig,
+				       flags | GNUTLS_PRIVKEY_FLAG_SELF_TEST,
+				       &signed_data, &sig);
 	if (ret < 0) {
 		gnutls_assert();
 		goto cleanup;
@@ -617,8 +621,8 @@ static int test_known_sig(gnutls_pk_algorithm_t pk, unsigned bits,
 
 	/* Test if a broken signature will cause verification error */
 
-	ret = gnutls_pubkey_verify_data2(pub, gnutls_pk_to_sign(pk, dig), 0,
-					 &bad_data, &sig);
+	ret = gnutls_pubkey_verify_data2(pub, gnutls_pk_to_sign(pk, dig),
+					 vflags, &bad_data, &sig);
 
 	if (ret != GNUTLS_E_PK_SIG_VERIFY_FAILED) {
 		ret = GNUTLS_E_SELF_TEST_ERROR;
