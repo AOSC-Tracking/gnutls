@@ -40,6 +40,12 @@
 #include <link.h>
 #endif
 
+#ifdef HAVE_SYS_MMAN_H
+#include <sys/mman.h>
+#endif
+#include <fcntl.h>
+#include <sys/stat.h>
+
 unsigned int _gnutls_lib_state = LIB_STATE_POWERON;
 
 struct gnutls_fips140_context_st {
@@ -348,6 +354,46 @@ static int load_hmac_file(struct hmac_file *hmac_file, const char *hmac_path)
 	return 0;
 }
 
+#ifdef HAVE_MMAP
+
+static inline int mmap_file(const char *filename, gnutls_datum_t *data)
+{
+	int fd;
+	struct stat sb;
+
+	fd = open(filename, O_RDONLY);
+	if (fd < 0)
+		return gnutls_assert_val(GNUTLS_E_FILE_ERROR);
+	if (fstat(fd, &sb) < 0)
+		return gnutls_assert_val(GNUTLS_E_FILE_ERROR);
+	data->data = mmap(NULL, sb.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+	close(fd);
+	if (!data->data)
+		return gnutls_assert_val(GNUTLS_E_FILE_ERROR);
+	data->size = sb.st_size;
+	return 0;
+}
+
+static inline void mmap_clear(gnutls_datum_t *data)
+{
+	if (data->data)
+		munmap(data->data, data->size);
+}
+
+#else
+
+static inline int mmap_file(const char *filename MAYBE_UNUSED,
+			    gnutls_datum_t *data MAYBE_UNUSED)
+{
+	return GNUTLS_E_FILE_ERROR;
+}
+
+static inline void mmap_clear(gnutls_datum_t *data MAYBE_UNUSED)
+{
+}
+
+#endif
+
 /*
  * check_lib_hmac:
  * @entry: hmac file entry
@@ -362,23 +408,37 @@ static int check_lib_hmac(struct hmac_entry *entry, const char *path)
 	int ret;
 	unsigned prev;
 	uint8_t hmac[HMAC_SIZE];
-	gnutls_datum_t data;
+	gnutls_datum_t mapped = { NULL, 0 }, loaded = { NULL, 0 }, *data = NULL;
 
 	_gnutls_debug_log("Loading: %s\n", path);
-	ret = gnutls_load_file(path, &data);
+
+	/* Try mmap and fall back to fread when it fails, as suggested in:
+	 * https://www.gnu.org/prep/standards/standards.html#Mmap
+	 */
+	ret = mmap_file(path, &mapped);
+	if (ret == 0)
+		data = &mapped;
+	else {
+		ret = gnutls_load_file(path, &loaded);
+		if (ret == 0)
+			data = &loaded;
+	}
 	if (ret < 0) {
 		_gnutls_debug_log("Could not load %s: %s\n", path,
 				  gnutls_strerror(ret));
 		return gnutls_assert_val(ret);
 	}
+	if (unlikely(!data))
+		return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 
 	prev = _gnutls_get_lib_state();
 	_gnutls_switch_lib_state(LIB_STATE_OPERATIONAL);
 	ret = gnutls_hmac_fast(HMAC_ALGO, FIPS_KEY, sizeof(FIPS_KEY) - 1,
-			       data.data, data.size, hmac);
+			       data->data, data->size, hmac);
 	_gnutls_switch_lib_state(prev);
 
-	gnutls_free(data.data);
+	mmap_clear(&mapped);
+	_gnutls_free_datum(&loaded);
 	if (ret < 0) {
 		_gnutls_debug_log("Could not calculate HMAC for %s: %s\n", path,
 				  gnutls_strerror(ret));
