@@ -1059,6 +1059,6 @@ debian_meson/build:
   script:
     - apt install build-essential meson ninja-build -y
     - dash ./configure --enable-oldgnutls-interop --disable-gcc-warnings --cache-file $CCACHE_FILE --disable-doc --with-pkcs12-iter-count=10000 LDFLAGS='-Wl,-Bsymbolic-functions -Wl,-z,relro -Wl,-z,now'
-    - cd meson_gnulib/lib/uniname
+    - cd meson_gnulib/lib/
     - meson setup build && cd build
     - meson compile 

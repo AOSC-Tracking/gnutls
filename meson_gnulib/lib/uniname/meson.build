@@ -1,5 +1,5 @@
-project('uniname', 'c')
 src = ['../../../gnulib/lib/uniname/uniname.c']
-# include config.h and attribute.h
-incdirs = include_directories('../../../', '../../../gnulib/lib')
-library('uniname', src, include_directories : incdirs)
+
+uniname = library('uniname', src, include_directories : incdirs)
+uniname_dep = declare_dependency(include_directories : incdirs,
+  link_with : uniname)
