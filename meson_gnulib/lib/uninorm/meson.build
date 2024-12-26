@@ -1,0 +1,30 @@
+src = [
+  '../../../gnulib/lib/uninorm/u32-normxfrm.c',
+  '../../../gnulib/lib/uninorm/uninorm-filter.c',
+  '../../../gnulib/lib/uninorm/u8-normcoll.c',
+  '../../../gnulib/lib/uninorm/u16-normcmp.c',
+  '../../../gnulib/lib/uninorm/u16-normxfrm.c',
+  '../../../gnulib/lib/uninorm/decomposition-table.c',
+  '../../../gnulib/lib/uninorm/nfkd.c',
+  '../../../gnulib/lib/uninorm/u8-normcmp.c',
+  '../../../gnulib/lib/uninorm/u16-normalize.c',
+  '../../../gnulib/lib/uninorm/u32-normcmp.c',
+  '../../../gnulib/lib/uninorm/u16-normcoll.c',
+  '../../../gnulib/lib/uninorm/canonical-decomposition.c',
+  '../../../gnulib/lib/uninorm/nfc.c',
+  '../../../gnulib/lib/uninorm/u32-normcoll.c',
+  '../../../gnulib/lib/uninorm/composition.c',
+  '../../../gnulib/lib/uninorm/decompose-internal.c',
+  '../../../gnulib/lib/uninorm/nfd.c',
+  '../../../gnulib/lib/uninorm/u8-normalize.c',
+  '../../../gnulib/lib/uninorm/u8-normxfrm.c',
+  '../../../gnulib/lib/uninorm/compat-decomposition.c',
+  '../../../gnulib/lib/uninorm/decomposing-form.c',
+  '../../../gnulib/lib/uninorm/decomposition.c',
+  '../../../gnulib/lib/uninorm/nfkc.c',
+  '../../../gnulib/lib/uninorm/u32-normalize.c',
+]
+
+uninorm = library('uninorm', src, include_directories : incdirs)
+uninorm_dep = declare_dependency(include_directories : incdirs,
+  link_with : uninorm)
