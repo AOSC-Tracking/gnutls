@@ -3,7 +3,7 @@ project('gnulib', 'c')
 # include config.h and attribute.h
 incdirs = include_directories('../../', '../../gnulib/lib')
 
-src = [
+src_gnulib = [
   '../../gnulib/lib/stdio-read.c',
   '../../gnulib/lib/dirfd.c',
   '../../gnulib/lib/astrxfrm.c',
@@ -1049,17 +1049,17 @@ subdir('uniname')
 subdir('glthread')
 
 # subdir('bitset') # undefined reference to `integer_length_l' -> need to add src lib
-# subdir('malloc')
-# subdir('unicase')
-# subdir('uniconv')
+# subdir('malloc') # stdbool.in.h -> stdbool.h
+# subdir('unicase') # unicase/special-casing.in.h -> unicase/special-casing.h
+# subdir('uniconv') # need u8-strlen unistr
 # subdir('unictype') # missing unictype.in.h -> unictype.h
-# subdir('unigbrk')
-# subdir('unilbrk')
+# subdir('unigbrk') # unictype.in.h -> unictype.h
+# subdir('unilbrk') # need c-strcasecmp.c gnulib source file
 # subdir('unimetadata') # missing unimetadata.in.h -> unimetadata.h
-# subdir('uninorm')
-# subdir('unistdio')
-# subdir('unistr')
-# subdir('uniwbrk')
-# subdir('uniwidth')
+# subdir('uninorm') # composition-table.gprf -> composition-table.h ?
+# subdir('unistdio') # #error "Please include config.h first."
+# subdir('unistr') # locale_charset -> needed gnulib souce files
+# subdir('uniwbrk') # uc_is_property_extended_pictographic. depends on unictype
+# subdir('uniwidth') # u16_mbtouc_unsafe depends on unistr
 
-library('gnulib', dependencies: [uniname_dep, glthread_dep])
+library('gnulib', include_directories : incdirs, dependencies: [uniname_dep, glthread_dep])
