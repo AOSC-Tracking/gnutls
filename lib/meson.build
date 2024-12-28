@@ -15,12 +15,12 @@ configure_file(input: 'includes/gnutls/gnutls.h.in',
                configuration: conf_data)
 
 subdir('accelerated')
-# subdir('algorithms')
-# subdir('auth')
+subdir('inih')
+# subdir('algorithms') # depends on errors.c and more
+# subdir('auth') # depends on errors.c and more
 # subdir('dlwrap')
-# subdir('ext')
+# subdir('ext') # depends on errors.c and more
 # subdir('extras') # depends on errors.c
-# subdir('inih')
 # subdir('liboqs')
 # subdir('minitasn1')
 # subdir('nettle')
@@ -28,4 +28,4 @@ subdir('accelerated')
 # subdir('tls13')
 # subdir('x509')
 
-library('libgnutls', include_directories: incdirs, dependencies: [])
+library('libgnutls', include_directories: incdirs, dependencies: [accelerated_dep, inih_dep])

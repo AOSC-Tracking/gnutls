@@ -1,5 +1,5 @@
 src = [
-  'inih.c',
+  'ini.c',
 ]
 
 inih = library('inih', src, include_directories: incdirs)
