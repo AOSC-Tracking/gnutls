@@ -64,6 +64,6 @@ src = [
   '../../../gnulib/lib/unistdio/ulc-asnprintf.c',
 ]
 
-unistdio = library('unistdio', src, include_directories : incdirs)
-unistdio_dep = declare_dependency(include_directories : incdirs,
-  link_with : unistdio)
+unistdio = library('unistdio', src, include_directories: incdirs)
+unistdio_dep = declare_dependency(include_directories: incdirs,
+  link_with: unistdio)

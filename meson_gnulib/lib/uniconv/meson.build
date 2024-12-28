@@ -19,6 +19,6 @@ src = [
   '../../../gnulib/lib/uniconv/u8-strconv-from-locale.c',
 ]
 
-uniconv = library('uniconv', src, include_directories : incdirs)
-uniconv_dep = declare_dependency(include_directories : incdirs,
-  link_with : uniconv)
+uniconv = library('uniconv', src, include_directories: incdirs)
+uniconv_dep = declare_dependency(include_directories: incdirs,
+  link_with: uniconv)

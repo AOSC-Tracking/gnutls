@@ -1062,4 +1062,4 @@ subdir('glthread')
 # subdir('uniwbrk') # uc_is_property_extended_pictographic. depends on unictype
 # subdir('uniwidth') # u16_mbtouc_unsafe depends on unistr
 
-library('gnulib', include_directories : incdirs, dependencies: [uniname_dep, glthread_dep])
+library('gnulib', include_directories: incdirs, dependencies: [uniname_dep, glthread_dep])

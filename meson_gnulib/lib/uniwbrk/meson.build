@@ -7,6 +7,6 @@ src = [
   '../../../gnulib/lib/uniwbrk/wbrktable.c',
 ]
 
-uniwbrk = library('uniwbrk', src, include_directories : incdirs)
-uniwbrk_dep = declare_dependency(include_directories : incdirs,
-  link_with : uniwbrk)
+uniwbrk = library('uniwbrk', src, include_directories: incdirs)
+uniwbrk_dep = declare_dependency(include_directories: incdirs,
+  link_with: uniwbrk)

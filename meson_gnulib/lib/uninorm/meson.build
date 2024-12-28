@@ -25,6 +25,6 @@ src = [
   '../../../gnulib/lib/uninorm/u32-normalize.c',
 ]
 
-uninorm = library('uninorm', src, include_directories : incdirs)
-uninorm_dep = declare_dependency(include_directories : incdirs,
-  link_with : uninorm)
+uninorm = library('uninorm', src, include_directories: incdirs)
+uninorm_dep = declare_dependency(include_directories: incdirs,
+  link_with: uninorm)

@@ -133,6 +133,6 @@ src = [
   '../../../gnulib/lib/unistr/u32-mbtouc-unsafe.c',
 ]
 
-unistr = library('unistr', src, include_directories : incdirs)
-unistr_dep = declare_dependency(include_directories : incdirs,
-  link_with : unistr)
+unistr = library('unistr', src, include_directories: incdirs)
+unistr_dep = declare_dependency(include_directories: incdirs,
+  link_with: unistr)

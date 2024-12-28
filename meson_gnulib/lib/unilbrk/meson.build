@@ -11,6 +11,6 @@ src = [
   '../../../gnulib/lib/unilbrk/u8-width-linebreaks.c',
 ]
 
-unilbrk = library('unilbrk', src, include_directories : incdirs)
-unilbrk_dep = declare_dependency(include_directories : incdirs,
-  link_with : unilbrk)
+unilbrk = library('unilbrk', src, include_directories: incdirs)
+unilbrk_dep = declare_dependency(include_directories: incdirs,
+  link_with: unilbrk)

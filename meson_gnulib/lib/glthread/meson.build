@@ -6,6 +6,6 @@ src = [
   '../../../gnulib/lib/glthread/thread.c',
 ]
 
-glthread = library('glthread', src, include_directories : incdirs)
-glthread_dep = declare_dependency(include_directories : incdirs,
-  link_with : glthread)
+glthread = library('glthread', src, include_directories: incdirs)
+glthread_dep = declare_dependency(include_directories: incdirs,
+  link_with: glthread)

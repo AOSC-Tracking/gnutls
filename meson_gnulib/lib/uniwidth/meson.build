@@ -8,6 +8,6 @@ src = [
   '../../../gnulib/lib/uniwidth/width.c',
 ]
 
-uniwidth = library('uniwidth', src, include_directories : incdirs)
-uniwidth_dep = declare_dependency(include_directories : incdirs,
-  link_with : uniwidth)
+uniwidth = library('uniwidth', src, include_directories: incdirs)
+uniwidth_dep = declare_dependency(include_directories: incdirs,
+  link_with: uniwidth)

@@ -10,6 +10,6 @@ src = [
   '../../../gnulib/lib/malloc/scratch_buffer_set_array_size.c',
 ]
 
-malloc = library('malloc', src, include_directories : incdirs)
-malloc_dep = declare_dependency(include_directories : incdirs,
-  link_with : malloc)
+malloc = library('malloc', src, include_directories: incdirs)
+malloc_dep = declare_dependency(include_directories: incdirs,
+  link_with: malloc)

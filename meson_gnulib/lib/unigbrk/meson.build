@@ -14,6 +14,6 @@ src = [
   '../../../gnulib/lib/unigbrk/u16-grapheme-prev.c',
 ]
 
-unigbrk = library('unigbrk', src, include_directories : incdirs)
-unigbrk_dep = declare_dependency(include_directories : incdirs,
-  link_with : unigbrk)
+unigbrk = library('unigbrk', src, include_directories: incdirs)
+unigbrk_dep = declare_dependency(include_directories: incdirs,
+  link_with: unigbrk)

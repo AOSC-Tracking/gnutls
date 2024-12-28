@@ -189,6 +189,6 @@ src = [
   '../../../gnulib/lib/unictype/categ_and.c',
 ]
 
-unictype = library('unictype', src, include_directories : incdirs)
-unictype_dep = declare_dependency(include_directories : incdirs,
-  link_with : unictype)
+unictype = library('unictype', src, include_directories: incdirs)
+unictype_dep = declare_dependency(include_directories: incdirs,
+  link_with: unictype)
