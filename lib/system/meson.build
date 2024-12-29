@@ -1,11 +1,11 @@
 src = [
-  'keys-win.c',
+  # 'keys-win.c', For windows.
   'ktls.c',
   'certs.c',
   'threads.c',
   'fastopen.c',
   'sockets.c',
-  'keys-dummy.c',
+  # 'keys-dummy.c',  not sure for what.
 ]
 
 system = library('system', src, include_directories: incdirs)
