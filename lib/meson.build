@@ -41,7 +41,7 @@ subdir('inih')
 # subdir('extras') # depends on errors.c
 # subdir('liboqs') # oqs/oqs.h: No such file or directory
 # subdir('minitasn1')
-# subdir('nettle')
+subdir('nettle')
 # subdir('system') # depends on errors.c
 # subdir('tls13') # depends on errors.c and more
 # subdir('x509') # p11-kit/pkcs11.h: No such file or directory

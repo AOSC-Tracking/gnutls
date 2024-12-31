@@ -14,7 +14,7 @@ libnettle_src = [
   '../../devel/nettle/aes256-meta.c',
   '../../devel/nettle/aes256-set-decrypt-key.c',
   '../../devel/nettle/aes256-set-encrypt-key.c',
-  '../../devel/nettle/aesdata.c',
+  # '../../devel/nettle/aesdata.c',
   '../../devel/nettle/aes-decrypt.c',
   '../../devel/nettle/aes-decrypt-internal.c',
   '../../devel/nettle/aes-decrypt-table.c',
@@ -102,7 +102,7 @@ libnettle_src = [
   '../../devel/nettle/der-iterator.c',
   '../../devel/nettle/des3.c',
   '../../devel/nettle/des.c',
-  '../../devel/nettle/desdata.c',
+  # '../../devel/nettle/desdata.c',
   '../../devel/nettle/drbg-ctr-aes256.c',
   '../../devel/nettle/dsa2sexp.c',
   '../../devel/nettle/dsa.c',
@@ -129,7 +129,7 @@ libnettle_src = [
   '../../devel/nettle/ecc-a-to-j.c',
   '../../devel/nettle/ecc-curve25519.c',
   '../../devel/nettle/ecc-curve448.c',
-  '../../devel/nettle/eccdata.c',
+  # '../../devel/nettle/eccdata.c',
   '../../devel/nettle/ecc-dup-eh.c',
   '../../devel/nettle/ecc-dup-jj.c',
   '../../devel/nettle/ecc-dup-th.c',
@@ -151,7 +151,7 @@ libnettle_src = [
   '../../devel/nettle/ecc-mul-g-eh.c',
   '../../devel/nettle/ecc-mul-m.c',
   '../../devel/nettle/ecc-nonsec-add-jjj.c',
-  '../../devel/nettle/eccparams.c',
+  # '../../devel/nettle/eccparams.c',
   '../../devel/nettle/ecc-pm1-redc.c',
   '../../devel/nettle/ecc-point.c',
   '../../devel/nettle/ecc-point-mul.c',
@@ -183,11 +183,11 @@ libnettle_src = [
   '../../devel/nettle/eddsa-pubkey.c',
   '../../devel/nettle/eddsa-sign.c',
   '../../devel/nettle/eddsa-verify.c',
-  '../../devel/nettle/fat-arm64.c',
-  '../../devel/nettle/fat-arm.c',
-  '../../devel/nettle/fat-ppc.c',
-  '../../devel/nettle/fat-s390x.c',
-  '../../devel/nettle/fat-x86_64.c',
+  # '../../devel/nettle/fat-arm64.c',
+  # '../../devel/nettle/fat-arm.c',
+  # '../../devel/nettle/fat-ppc.c',
+  # '../../devel/nettle/fat-s390x.c',
+  # '../../devel/nettle/fat-x86_64.c',
   '../../devel/nettle/gcm-aes128.c',
   '../../devel/nettle/gcm-aes128-meta.c',
   '../../devel/nettle/gcm-aes192.c',
@@ -202,8 +202,8 @@ libnettle_src = [
   '../../devel/nettle/gcm-camellia256-meta.c',
   '../../devel/nettle/gcm-sm4.c',
   '../../devel/nettle/gcm-sm4-meta.c',
-  '../../devel/nettle/getopt1.c',
-  '../../devel/nettle/getopt.c',
+  # '../../devel/nettle/getopt1.c',
+  # '../../devel/nettle/getopt.c',
   '../../devel/nettle/ghash-set-key.c',
   '../../devel/nettle/ghash-update.c',
   '../../devel/nettle/gmp-glue.c',
@@ -361,8 +361,8 @@ libnettle_src = [
   '../../devel/nettle/sha512.c',
   '../../devel/nettle/sha512-compress.c',
   '../../devel/nettle/sha512-meta.c',
-  '../../devel/nettle/shadata.c',
-  '../../devel/nettle/sha-example.c',
+  # '../../devel/nettle/shadata.c',
+  # '../../devel/nettle/sha-example.c',
   '../../devel/nettle/shake128.c',
   '../../devel/nettle/shake256.c',
   '../../devel/nettle/siv-cmac-aes128.c',
@@ -380,7 +380,7 @@ libnettle_src = [
   '../../devel/nettle/streebog.c',
   '../../devel/nettle/streebog-meta.c',
   '../../devel/nettle/twofish.c',
-  '../../devel/nettle/twofishdata.c',
+  # '../../devel/nettle/twofishdata.c',
   '../../devel/nettle/twofish-meta.c',
   '../../devel/nettle/umac128.c',
   '../../devel/nettle/umac32.c',
@@ -404,6 +404,57 @@ libnettle_src = [
   '../../devel/nettle/yarrow_key_event.c',
 ]
 
+executable_desdata = executable('desdata', '../../devel/nettle/desdata.c')
+executable_eccdata = executable('eccdata', '../../devel/nettle/eccdata.c')
+# List of header files to generate
+des_headers = ['rotors.h', 'keymap.h']
+
+
+NUMB_BITS = '64'
+# List of header files to generate
+ecc_headers = {
+  'ecc-secp192r1.h': 'secp192r1 8 6',
+  'ecc-secp224r1.h': 'secp224r1 16 7',
+  'ecc-secp256r1.h': 'secp256r1 11 6',
+  'ecc-secp384r1.h': 'secp384r1 32 6',
+  'ecc-secp521r1.h': 'secp521r1 44 6',
+  'ecc-curve25519.h': 'curve25519 11 6',
+  'ecc-curve448.h': 'curve448 38 6',
+  'ecc-gost-gc256b.h': 'gost_gc256b 11 6',
+  'ecc-gost-gc512a.h': 'gost_gc512a 43 6',
+}
+
+des_header_targets = []
+ecc_header_targets = []
+
+foreach header : des_headers
+  header_target = custom_target(
+    header,
+    input: executable_desdata,
+    output: header,
+    command: [
+      'sh', '-c',
+      executable_desdata.full_path() + ' ' + header + ' > ' + meson.current_source_dir() / header
+    ],
+    build_by_default: true
+  )
+  des_header_targets += [header_target]
+endforeach
+
+foreach header, args : ecc_headers
+  ecc_header_target = custom_target(
+    header,
+    input: executable_eccdata,
+    output: header,
+    command: [
+      'sh', '-c',
+      executable_eccdata.full_path() + ' ' + args + ' ' + NUMB_BITS + ' > ' + meson.current_source_dir() / header
+    ],
+    build_by_default: true
+  )
+  ecc_header_targets += [ecc_header_target]
+endforeach
+
 conf_data = configuration_data()
 conf_data.set('MAJOR_VERSION', '3')
 conf_data.set('MINOR_VERSION', '9')
@@ -412,7 +463,9 @@ configure_file(input: '../../devel/nettle/version.h.in',
                output: 'version.h',
                configuration: conf_data)
 
-libnettle =  library('libnettle', libnettle_src, include_directories: [incdirs])
+gmp = dependency('gmp')
+
+libnettle =  library('libnettle', libnettle_src + des_header_targets + ecc_header_targets, include_directories: [incdirs], dependencies: [gmp])
 
 src = [
   'sysrng-getentropy.c',
@@ -434,6 +487,6 @@ src = [
 
 int_include = include_directories('int')
 
-nettle = library('nettle', src, include_directories: [incdirs, int_include])
-nettle_dep = declare_dependency(include_directories: [incdirs, int_include],
-  link_with: nettle)
+# nettle = library('nettle', src, include_directories: [incdirs, int_include])
+# nettle_dep = declare_dependency(include_directories: [incdirs, int_include],
+#   link_with: nettle)
