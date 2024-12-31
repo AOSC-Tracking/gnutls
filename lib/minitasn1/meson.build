@@ -44,14 +44,15 @@ ctype = library('ctype', src_ctype, include_directories: incdirs)
 libtasn1 = library('libtasn1', src_libtasn1, include_directories: incdirs, link_with: [getopt, gettimeofday, ctype])
 
 
-src = [
-  'structure.c',
-  'gstr.c',
+src = files(
+  'coding.c',
   'decoding.c',
   'element.c',
   'errors.c',
-  'coding.c',
+  'gstr.c',
   'parser_aux.c',
+  'structure.c',
   'version.c',
-]
+)
 
+minitasn1 = library('minitasn1', src, include_directories: incdirs, link_with: [libtasn1, ctype])
