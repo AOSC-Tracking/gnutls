@@ -1,10 +1,8 @@
-src = [
-  'cryptodev-gcm.c',
+src = files(
+  'accelerated.c',
   'afalg.c',
   'cryptodev.c',
-  'accelerated.c',
-]
+  'cryptodev-gcm.c',
+)
 
 accelerated = library('accelerated', src, include_directories: incdirs)
-accelerated_dep = declare_dependency(include_directories: incdirs,
-  link_with: accelerated)

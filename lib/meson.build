@@ -6,6 +6,7 @@ add_global_arguments(
   '-DNORETURN=__attribute__ ((__noreturn__))',
   '-DPRINTF_STYLE(f, a)=__attribute__ ((__format__ (__printf__, f, a)))',
   '-DUNUSED=__attribute__ ((__unused__))',
+  '-DWORD_BIT=64',
   language : 'c'
 )
 conf_data = configuration_data()
@@ -24,14 +25,6 @@ incdirs = include_directories('../', '../gnulib/lib', 'includes', '.')
 
 gettext = dependency('intl')
 
-src = [
-  'errors.c',
-  'mem.c',
-  'global.c',
-]
-
-# errors = library('errors', src, include_directories: incdirs, dependencies: [gettext])
-
 subdir('accelerated')
 subdir('inih')
 # subdir('algorithms') # depends on errors.c and more
@@ -40,10 +33,10 @@ subdir('inih')
 # subdir('ext') # depends on errors.c and more
 # subdir('extras') # depends on errors.c
 # subdir('liboqs') # oqs/oqs.h: No such file or directory
-# subdir('minitasn1')
+subdir('minitasn1')
 subdir('nettle')
 # subdir('system') # depends on errors.c
 # subdir('tls13') # depends on errors.c and more
 # subdir('x509') # p11-kit/pkcs11.h: No such file or directory
 
-library('libgnutls', include_directories: incdirs, dependencies: [accelerated_dep, inih_dep])
+library('libgnutls', include_directories: incdirs, link_with: [accelerated, inih])
