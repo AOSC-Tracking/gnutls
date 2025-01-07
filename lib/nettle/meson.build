@@ -463,7 +463,6 @@ configure_file(input: '../../devel/nettle/version.h.in',
                output: 'version.h',
                configuration: conf_data)
 
-gmp = dependency('gmp')
 
 libnettle =  library('libnettle', libnettle_src + des_header_targets + ecc_header_targets, include_directories: [incdirs], dependencies: [gmp])
 
