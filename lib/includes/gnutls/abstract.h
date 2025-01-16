@@ -345,6 +345,7 @@ int gnutls_privkey_status(gnutls_privkey_t key);
  * @GNUTLS_PRIVKEY_FLAG_RSA_PSS_FIXED_SALT_LENGTH: When making an RSA-PSS
  *   signature, use the salt whose length is equal to the digest length, as
  *   mandated in RFC 8446 4.2.3.
+ * @GNUTLS_PRIVKEY_FLAG_SELF_TEST: The private key is being used in self-tests. For internal use only.
  *
  * Enumeration of different certificate import flags.
  */
@@ -358,7 +359,8 @@ typedef enum gnutls_privkey_flags {
 	GNUTLS_PRIVKEY_SIGN_FLAG_RSA_PSS = 1 << 7,
 	GNUTLS_PRIVKEY_FLAG_REPRODUCIBLE = 1 << 8,
 	GNUTLS_PRIVKEY_FLAG_CA = 1 << 9,
-	GNUTLS_PRIVKEY_FLAG_RSA_PSS_FIXED_SALT_LENGTH = 1 << 10
+	GNUTLS_PRIVKEY_FLAG_RSA_PSS_FIXED_SALT_LENGTH = 1 << 10,
+	GNUTLS_PRIVKEY_FLAG_SELF_TEST = 1 << 11
 } gnutls_privkey_flags_t;
 
 int gnutls_privkey_import_pkcs11(gnutls_privkey_t pkey,

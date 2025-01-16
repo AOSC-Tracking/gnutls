@@ -70,6 +70,8 @@
 #include "gnettle.h"
 #include "fips.h"
 #include "dh.h"
+#include <gnutls/self-test.h>
+#include "locks.h"
 #ifdef HAVE_LIBOQS
 #include "dlwrap/oqs.h"
 #include "liboqs/liboqs.h"
@@ -289,6 +291,49 @@ static inline int edwards_curve_mul(gnutls_pk_algorithm_t algo, uint8_t *q,
 	}
 }
 
+#ifdef ENABLE_FIPS140
+
+GNUTLS_ONCE(dh_self_test_once);
+
+static void dh_self_test_once_init(void)
+{
+	int ret;
+	gnutls_fips140_context_t context = NULL;
+
+	/* Push a temporary FIPS context because _gnutls_pk_derive
+	 * called from gnutls_pk_self_test will mark the parent
+	 * operation non-approved.
+	 */
+	ret = gnutls_fips140_context_init(&context);
+	if (ret < 0)
+		goto cleanup;
+
+	ret = gnutls_fips140_push_context(context);
+	if (ret < 0) {
+		gnutls_fips140_context_deinit(context);
+		context = NULL;
+		goto cleanup;
+	}
+
+	ret = gnutls_pk_self_test(0, GNUTLS_PK_DH);
+	if (ret < 0)
+		goto cleanup;
+
+cleanup:
+	if (context) {
+		if (unlikely(gnutls_fips140_pop_context() < 0))
+			ret = GNUTLS_E_INTERNAL_ERROR;
+		gnutls_fips140_context_deinit(context);
+	}
+	if (ret < 0) {
+		_gnutls_switch_lib_state(LIB_STATE_ERROR);
+		_gnutls_audit_log(NULL,
+				  "FIPS140-3 self testing for DH failed\n");
+	}
+}
+
+#endif /* ENABLE_FIPS140 */
+
 /* This is used for DH or ECDH key derivation. In DH for example
  * it is given the peers Y and our x, and calculates Y^x
  */
@@ -297,7 +342,7 @@ static int _wrap_nettle_pk_derive(gnutls_pk_algorithm_t algo,
 				  const gnutls_pk_params_st *priv,
 				  const gnutls_pk_params_st *pub,
 				  const gnutls_datum_t *nonce,
-				  unsigned int flags)
+				  gnutls_pk_flag_t flags)
 {
 	int ret;
 	bool not_approved = false;
@@ -307,6 +352,15 @@ static int _wrap_nettle_pk_derive(gnutls_pk_algorithm_t algo,
 		bigint_t f, x, q, prime;
 		bigint_t k = NULL, primesub1 = NULL, r = NULL;
 		unsigned int bits;
+
+#ifdef ENABLE_FIPS140
+		if (_gnutls_fips_mode_enabled() &&
+		    (flags & GNUTLS_PK_FLAG_SELF_TEST) == 0) {
+			(void)gnutls_once(&dh_self_test_once,
+					  dh_self_test_once_init);
+			FAIL_IF_LIB_ERROR;
+		}
+#endif
 
 		if (nonce != NULL) {
 			ret = gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
@@ -352,7 +406,7 @@ static int _wrap_nettle_pk_derive(gnutls_pk_algorithm_t algo,
 				ret = GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER;
 				goto dh_cleanup;
 			}
-		} else if ((flags & PK_DERIVE_TLS13) &&
+		} else if ((flags & GNUTLS_PK_FLAG_DERIVE_TLS13) &&
 			   _gnutls_fips_mode_enabled()) {
 			/* Mandatory in FIPS mode for TLS 1.3 */
 			ret = gnutls_assert_val(
@@ -387,7 +441,7 @@ static int _wrap_nettle_pk_derive(gnutls_pk_algorithm_t algo,
 			goto dh_cleanup;
 		}
 
-		if (flags & PK_DERIVE_TLS13) {
+		if (flags & GNUTLS_PK_FLAG_DERIVE_TLS13) {
 			ret = _gnutls_mpi_dprint_size(k, out, (bits + 7) / 8);
 		} else {
 			ret = _gnutls_mpi_dprint(k, out);
@@ -1382,11 +1436,7 @@ static int _rsa_pss_sign_digest_tr(gnutls_digest_algorithm_t dig,
 		if (salt == NULL)
 			return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
 
-		ret = gnutls_rnd(GNUTLS_RND_NONCE, salt, salt_size);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
+		rnd_func(NULL, salt_size, salt);
 	}
 
 	ret = sign_func(pub, priv, rnd_ctx, rnd_func, salt_size, salt, digest,
@@ -1397,7 +1447,6 @@ static int _rsa_pss_sign_digest_tr(gnutls_digest_algorithm_t dig,
 	} else
 		ret = 0;
 
-cleanup:
 	gnutls_free(salt);
 	return ret;
 }
@@ -1443,6 +1492,53 @@ static inline int eddsa_sign(gnutls_pk_algorithm_t algo, const uint8_t *pub,
 	}
 }
 
+#ifdef ENABLE_FIPS140
+
+GNUTLS_ONCE(eddsa_self_test_once);
+
+static void eddsa_self_test_once_init(void)
+{
+	int ret;
+	gnutls_fips140_context_t context = NULL;
+
+	/* Push a temporary FIPS context because _gnutls_pk_sign or
+	 * _gnutls_pk_verify called from gnutls_pk_self_test will mark
+	 * the parent operation non-approved.
+	 */
+	ret = gnutls_fips140_context_init(&context);
+	if (ret < 0)
+		goto cleanup;
+
+	ret = gnutls_fips140_push_context(context);
+	if (ret < 0) {
+		gnutls_fips140_context_deinit(context);
+		context = NULL;
+		goto cleanup;
+	}
+
+	ret = gnutls_pk_self_test(0, GNUTLS_PK_EDDSA_ED25519);
+	if (ret < 0)
+		goto cleanup;
+
+	ret = gnutls_pk_self_test(0, GNUTLS_PK_EDDSA_ED448);
+	if (ret < 0)
+		goto cleanup;
+
+cleanup:
+	if (context) {
+		if (unlikely(gnutls_fips140_pop_context() < 0))
+			ret = GNUTLS_E_INTERNAL_ERROR;
+		gnutls_fips140_context_deinit(context);
+	}
+	if (ret < 0) {
+		_gnutls_switch_lib_state(LIB_STATE_ERROR);
+		_gnutls_audit_log(NULL,
+				  "FIPS140-2 self testing for EdDSA failed\n");
+	}
+}
+
+#endif /* ENABLE_FIPS140 */
+
 /* This is the lower-level part of privkey_sign_raw_data().
  *
  * It accepts data in the appropriate hash form, i.e., DigestInfo
@@ -1484,6 +1580,15 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_EDDSA_ED25519: /* we do EdDSA */
 	case GNUTLS_PK_EDDSA_ED448: {
 		const gnutls_ecc_curve_entry_st *e;
+
+#ifdef ENABLE_FIPS140
+		if (_gnutls_fips_mode_enabled() &&
+		    (sign_params->flags & GNUTLS_PK_FLAG_SELF_TEST) == 0) {
+			(void)gnutls_once(&eddsa_self_test_once,
+					  eddsa_self_test_once_init);
+			FAIL_IF_LIB_ERROR;
+		}
+#endif
 
 		if (unlikely(get_eddsa_curve(algo) != pk_params->curve)) {
 			ret = gnutls_assert_val(GNUTLS_E_ECC_UNSUPPORTED_CURVE);
@@ -1806,6 +1911,7 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_RSA_PSS: {
 		struct rsa_private_key priv;
 		struct rsa_public_key pub;
+		nettle_random_func *random_func;
 		mpz_t s;
 
 		_rsa_params_to_privkey(pk_params, &priv);
@@ -1837,8 +1943,12 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 			not_approved = true;
 		}
 
+		if (_gnutls_get_lib_state() == LIB_STATE_SELFTEST)
+			random_func = rnd_nonce_func_fallback;
+		else
+			random_func = rnd_nonce_func;
 		ret = _rsa_pss_sign_digest_tr(sign_params->rsa_pss_dig, &pub,
-					      &priv, NULL, rnd_nonce_func,
+					      &priv, NULL, random_func,
 					      sign_params->salt_size,
 					      vdata->data, s);
 		if (ret < 0) {
@@ -2011,6 +2121,15 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_EDDSA_ED25519: /* we do EdDSA */
 	case GNUTLS_PK_EDDSA_ED448: {
 		const gnutls_ecc_curve_entry_st *e;
+
+#ifdef ENABLE_FIPS140
+		if (_gnutls_fips_mode_enabled() &&
+		    (sign_params->flags & GNUTLS_PK_FLAG_SELF_TEST) == 0) {
+			(void)gnutls_once(&eddsa_self_test_once,
+					  eddsa_self_test_once_init);
+			FAIL_IF_LIB_ERROR;
+		}
+#endif
 
 		if (unlikely(get_eddsa_curve(algo) != pk_params->curve)) {
 			ret = gnutls_assert_val(GNUTLS_E_ECC_UNSUPPORTED_CURVE);
@@ -2844,7 +2963,8 @@ int _gnutls_dh_compute_key(gnutls_dh_params_t dh_params,
 
 	Z->data = NULL;
 
-	ret = _gnutls_pk_derive(GNUTLS_PK_DH, Z, &priv, &pub);
+	ret = _gnutls_pk_derive(GNUTLS_PK_DH, Z, &priv, &pub,
+				GNUTLS_PK_FLAG_NONE);
 	if (ret < 0) {
 		gnutls_assert();
 		goto cleanup;
@@ -2959,7 +3079,8 @@ int _gnutls_ecdh_compute_key(gnutls_ecc_curve_t curve, const gnutls_datum_t *x,
 
 	Z->data = NULL;
 
-	ret = _gnutls_pk_derive(GNUTLS_PK_ECDSA, Z, &priv, &pub);
+	ret = _gnutls_pk_derive(GNUTLS_PK_ECDSA, Z, &priv, &pub,
+				GNUTLS_PK_FLAG_NONE);
 	if (ret < 0) {
 		gnutls_assert();
 		goto cleanup;

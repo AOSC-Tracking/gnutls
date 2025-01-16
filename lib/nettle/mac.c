@@ -47,6 +47,9 @@
 #include "gost/cmac.h"
 #endif
 #include <nettle/gcm.h>
+#include "fips.h"
+#include <gnutls/self-test.h>
+#include "locks.h"
 
 typedef void (*update_func)(void *, size_t, const uint8_t *);
 typedef void (*digest_func)(void *, size_t, uint8_t *);
@@ -960,12 +963,65 @@ static int wrap_nettle_hkdf_expand(gnutls_mac_algorithm_t mac, const void *key,
 	return 0;
 }
 
+#ifdef ENABLE_FIPS140
+
+GNUTLS_ONCE(pbkdf2_self_test_once);
+
+static void pbkdf2_self_test_once_init(void)
+{
+	int ret;
+	gnutls_fips140_context_t context = NULL;
+
+	/* Push a temporary FIPS context because _gnutls_pbkdf2
+	 * called from gnutls_pbkdf2_self_test will mark the parent
+	 * operation non-approved.
+	 */
+	ret = gnutls_fips140_context_init(&context);
+	if (ret < 0)
+		goto cleanup;
+
+	ret = gnutls_fips140_push_context(context);
+	if (ret < 0) {
+		gnutls_fips140_context_deinit(context);
+		context = NULL;
+		goto cleanup;
+	}
+
+	ret = gnutls_pbkdf2_self_test(0, GNUTLS_MAC_SHA256);
+	if (ret < 0)
+		goto cleanup;
+
+cleanup:
+	if (context) {
+		if (unlikely(gnutls_fips140_pop_context() < 0))
+			ret = GNUTLS_E_INTERNAL_ERROR;
+		gnutls_fips140_context_deinit(context);
+	}
+	if (ret < 0) {
+		_gnutls_switch_lib_state(LIB_STATE_ERROR);
+		_gnutls_audit_log(NULL,
+				  "FIPS140-3 self testing for PBKDF2 failed\n");
+	}
+}
+
+#endif /* ENABLE_FIPS140 */
+
 static int wrap_nettle_pbkdf2(gnutls_mac_algorithm_t mac, const void *key,
 			      size_t keysize, const void *salt, size_t saltsize,
-			      unsigned iter_count, void *output, size_t length)
+			      unsigned iter_count, void *output, size_t length,
+			      gnutls_kdf_flag_t flags)
 {
 	struct nettle_mac_ctx ctx;
 	int ret;
+
+#ifdef ENABLE_FIPS140
+	if (_gnutls_fips_mode_enabled() &&
+	    (flags & GNUTLS_KDF_FLAG_SELF_TEST) == 0) {
+		(void)gnutls_once(&pbkdf2_self_test_once,
+				  pbkdf2_self_test_once_init);
+		FAIL_IF_LIB_ERROR;
+	}
+#endif
 
 	ret = _mac_ctx_init(mac, &ctx);
 	if (ret < 0)

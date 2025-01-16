@@ -2070,5 +2070,6 @@ int gnutls_privkey_derive_secret(gnutls_privkey_t privkey,
 
 	return _gnutls_pk_derive_nonce(privkey->pk_algorithm, secret,
 				       &privkey->key.x509->params,
-				       &pubkey->params, nonce);
+				       &pubkey->params, nonce,
+				       GNUTLS_PK_FLAG_NONE);
 }
