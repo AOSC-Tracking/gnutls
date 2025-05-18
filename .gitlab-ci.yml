@@ -1062,3 +1062,15 @@ mingw32-vista/archive:
   needs: # archive only if tests successful
     - mingw32-vista/build
     - mingw32-vista/test
+
+debian_meson/build:
+  extends:
+    - .build
+    - .debian
+  needs:
+    - debian/bootstrap
+  script:
+    - apt install build-essential cmake meson ninja-build -y
+    - dash ./configure --enable-oldgnutls-interop --disable-gcc-warnings --cache-file $CCACHE_FILE --disable-doc --with-pkcs12-iter-count=10000 LDFLAGS='-Wl,-Bsymbolic-functions -Wl,-z,relro -Wl,-z,now'
+    - meson setup build && cd build
+    - meson compile

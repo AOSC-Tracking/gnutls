@@ -1,0 +1,32 @@
+src = [
+  'max_record.c',
+  'status_request.c',
+  'client_cert_type.c',
+  'ext_master_secret.c',
+  'ec_point_formats.c',
+  'pre_shared_key.c',
+  'alpn.c',
+  'supported_versions.c',
+  'supported_groups.c',
+  'dumbfw.c',
+  'srp.c',
+  'psk_ke_modes.c',
+  'key_share.c',
+  'server_cert_type.c',
+  'server_name.c',
+  'record_size_limit.c',
+  'session_ticket.c',
+  'safe_renegotiation.c',
+  'srtp.c',
+  'cookie.c',
+  'signature.c',
+  'post_handshake.c',
+  'compress_certificate.c',
+  'etm.c',
+  'heartbeat.c',
+  'early_data.c',
+]
+
+ext = library('ext', src, include_directories: incdirs)
+ext_dep = declare_dependency(include_directories: incdirs,
+  link_with: ext)
