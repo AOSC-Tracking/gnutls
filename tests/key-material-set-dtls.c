@@ -245,6 +245,9 @@ static void server(int fd)
 	gnutls_dh_params_t dh_params;
 	unsigned char rseq_number[8];
 	unsigned char wseq_number[8];
+	gnutls_datum_t rmac_key, wmac_key;
+	gnutls_datum_t rIV, wIV;
+	gnutls_datum_t rcipher_key, wcipher_key;
 	char buf[128];
 	const gnutls_datum_t p3 = { (unsigned char *)pkcs3, strlen(pkcs3) };
 
@@ -299,13 +302,13 @@ static void server(int fd)
 				gnutls_protocol_get_version(session)));
 
 	/* save state */
-	ret = gnutls_record_get_state(session, 0, NULL, NULL, NULL,
+	ret = gnutls_record_get_state(session, 0, &wmac_key, &wIV, &wcipher_key,
 				      wseq_number);
 	if (ret < 0) {
 		fail("error in %d\n", __LINE__);
 	}
 
-	ret = gnutls_record_get_state(session, 1, NULL, NULL, NULL,
+	ret = gnutls_record_get_state(session, 1, &rmac_key, &rIV, &rcipher_key,
 				      rseq_number);
 	if (ret < 0) {
 		fail("error in %d\n", __LINE__);
@@ -334,12 +337,14 @@ static void server(int fd)
 		fail("error: %s\n", gnutls_strerror(ret));
 	}
 
-	ret = gnutls_record_set_state(session, 0, wseq_number);
+	ret = gnutls_record_set_state2(session, 0, &wmac_key, &wIV, &wcipher_key,
+				       wseq_number);
 	if (ret < 0) {
 		fail("error in %d\n", __LINE__);
 	}
 
-	ret = gnutls_record_set_state(session, 1, rseq_number);
+	ret = gnutls_record_set_state2(session, 1, &rmac_key, &rIV, &rcipher_key,
+				       rseq_number);
 	if (ret < 0) {
 		fail("error in %d\n", __LINE__);
 	}
