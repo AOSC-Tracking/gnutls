@@ -1873,6 +1873,9 @@ typedef int gnutls_certificate_verify_function(gnutls_session_t);
 void gnutls_session_set_verify_function(
 	gnutls_session_t session, gnutls_certificate_verify_function *func);
 
+int gnutls_session_force_get_data(gnutls_session_t session,
+	gnutls_datum_t *packed_session);
+
 /**
  * gnutls_vdata_types_t:
  * @GNUTLS_DT_UNKNOWN: Unknown data type.

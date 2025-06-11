@@ -30,6 +30,10 @@ See the end for copying conditions.
 ** libgnutls: Add gnutls_record_set_state2() function that will set the
    parameters of the current record state.
 
+** libgnutls: Add gnutls_session_force_get_data() function that will forcefully
+   save the session, even if it isn't currently in a state where a resumption
+   is possible.
+
 ** API and ABI modifications:
 gnutls_psk_allocate_client_credentials2: New function
 gnutls_psk_allocate_server_credentials2: New function

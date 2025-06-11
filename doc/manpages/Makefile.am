@@ -850,6 +850,7 @@ APIMANS += gnutls_session_enable_compatibility_mode.3
 APIMANS += gnutls_session_etm_status.3
 APIMANS += gnutls_session_ext_master_secret_status.3
 APIMANS += gnutls_session_ext_register.3
+APIMANS += gnutls_session_force_get_data.3
 APIMANS += gnutls_session_force_valid.3
 APIMANS += gnutls_session_get_data.3
 APIMANS += gnutls_session_get_data2.3
