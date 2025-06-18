@@ -267,6 +267,15 @@ static int encode_to_private_key_info(gnutls_x509_privkey_t pkey,
 		goto error;
 	}
 
+	/* Append an empty publicKey field.
+	*/
+	result = asn1_write_value(*pkey_info, "publicKey", NULL, 0);
+	if (result != ASN1_SUCCESS) {
+		gnutls_assert();
+		result = _gnutls_asn2err(result);
+		goto error;
+	}
+
 	if ((pkey->params.pkflags & GNUTLS_PK_FLAG_PROVABLE) &&
 	    pkey->params.seed_size > 0) {
 		gnutls_datum_t seed_info;
