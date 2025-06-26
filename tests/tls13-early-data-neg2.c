@@ -156,6 +156,7 @@ static void client(int sds[])
 
 		if (t < 2) {
 			/* get the session data size */
+			gnutls_free(session_data.data);
 			ret = gnutls_session_get_data2(session, &session_data);
 			if (ret < 0)
 				fail("client: Getting resume data failed\n");
