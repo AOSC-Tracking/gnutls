@@ -3260,8 +3260,56 @@ static int pct_test(gnutls_pk_algorithm_t algo,
 		ddata.size = sizeof(const_data);
 	}
 
+	struct gnutls_pubkey_st actual_pubkey = { 0 };
+	struct gnutls_privkey_st actual_privkey = { 0};
+	gnutls_privkey_t privkey = &actual_privkey;
+	gnutls_pubkey_t pubkey = &actual_pubkey;
+	memset(privkey,0x0,sizeof(struct gnutls_privkey_st));
+	memset(pubkey,0x0,sizeof(struct gnutls_pubkey_st));
+
 	switch (algo) {
 	case GNUTLS_PK_RSA:
+	case GNUTLS_PK_RSA_PSS: {
+		gnutls_digest_algorithm_t rsa_hash;
+		gnutls_datum_t mod,pub_exp, priv_exp,p,q,coeff,a,b;
+		_gnutls_mpi_dprint(params->params[RSA_MODULUS],&mod);
+		_gnutls_mpi_dprint(params->params[RSA_PUB],&pub_exp);
+		_gnutls_mpi_dprint(params->params[RSA_PRIV],&priv_exp);
+		_gnutls_mpi_dprint(params->params[RSA_PRIME1],&p);
+		_gnutls_mpi_dprint(params->params[RSA_PRIME2],&q);
+		_gnutls_mpi_dprint(params->params[RSA_COEF],&coeff);
+		_gnutls_mpi_dprint(params->params[RSA_E1],&a);
+		_gnutls_mpi_dprint(params->params[RSA_E2],&b);
+
+		ret = gnutls_privkey_import_rsa_raw(privkey, &mod, &pub_exp, &priv_exp, &p,&q, &coeff, &a,&b);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		ret = gnutls_pubkey_import_rsa_raw(pubkey, &mod, &pub_exp);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		ret = gnutls_pubkey_get_preferred_hash_algorithm(pubkey,&rsa_hash, 0);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		gnutls_sign_algorithm_t sign_algo = gnutls_pk_to_sign(algo, rsa_hash);
+		ret = gnutls_privkey_sign_data2(privkey, sign_algo, 0, &ddata, &sig);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		ret = gnutls_pubkey_verify_data2(pubkey,sign_algo, 0, &ddata , &sig);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			gnutls_assert();
+			goto cleanup;
+		}
+		break;
+	}
 	case GNUTLS_PK_RSA_OAEP:
 		if (algo == GNUTLS_PK_RSA) {
 			/* Push a temporary FIPS context because _gnutls_pk_encrypt and
@@ -3314,14 +3362,76 @@ static int pct_test(gnutls_pk_algorithm_t algo,
 		sig.data = NULL;
 
 		/* RSA-OAEP can't be used for signing */
-		if (algo == GNUTLS_PK_RSA_OAEP) {
-			break;
-		}
+		break;
+	case GNUTLS_PK_EC: 	{
+		/* we only do keys for ECDSA */
+		gnutls_sign_algorithm_t sign_algo = gnutls_pk_to_sign(algo,  spki.dsa_dig);
+		gnutls_datum_t x = { .data = NULL, .size = 0 };
+		gnutls_datum_t y = { .data = NULL, .size = 0 };
+		gnutls_datum_t k = { .data = NULL, .size = 0 };
+		_gnutls_mpi_dprint(params->params[ECC_X],&x);
+		_gnutls_mpi_dprint(params->params[ECC_Y],&y);
+		_gnutls_mpi_dprint(params->params[ECC_K],&k);
 
-		FALLTHROUGH;
-	case GNUTLS_PK_EC: /* we only do keys for ECDSA */
+		ret = gnutls_privkey_import_ecc_raw(privkey,params->curve,&x,&y,&k);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		ret = gnutls_pubkey_import_ecc_raw(pubkey, params->curve, &x, &y);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		ret = gnutls_privkey_sign_data2(privkey, sign_algo, 0, &ddata, &sig);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		ret = gnutls_pubkey_verify_data2(pubkey,sign_algo, 0, &ddata , &sig);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			gnutls_assert();
+			goto cleanup;
+		}
+		break;
+	}
 	case GNUTLS_PK_EDDSA_ED25519:
-	case GNUTLS_PK_EDDSA_ED448:
+	case GNUTLS_PK_EDDSA_ED448: {
+		gnutls_digest_algorithm_t eddsa_hash;
+		ret = gnutls_privkey_import_ecc_raw(privkey,params->curve,&params->raw_pub,NULL,&params->raw_priv);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		ret = gnutls_pubkey_import_ecc_raw(pubkey, params->curve, &params->raw_pub, NULL);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		ret = gnutls_pubkey_get_preferred_hash_algorithm(pubkey,&eddsa_hash, 0);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		gnutls_sign_algorithm_t sign_algo = gnutls_pk_to_sign(algo, eddsa_hash);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		ret = gnutls_privkey_sign_data2(privkey, sign_algo, 0, &ddata, &sig);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			goto cleanup;
+		}
+		ret = gnutls_pubkey_verify_data2(pubkey,sign_algo, 0, &ddata , &sig);
+		if (ret < 0) {
+			ret = gnutls_assert_val(GNUTLS_E_PK_GENERATION_ERROR);
+			gnutls_assert();
+			goto cleanup;
+		}
+		break;
+	}
 #ifdef ENABLE_DSA
 	case GNUTLS_PK_DSA:
 #endif
