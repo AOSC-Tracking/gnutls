@@ -109,6 +109,8 @@ int _gnutls_session_pack(gnutls_session_t session,
 	BUFFER_APPEND_NUM(&sb, PACKED_SESSION_MAGIC);
 	BUFFER_APPEND_NUM(&sb, session->security_parameters.timestamp);
 	BUFFER_APPEND_NUM(&sb, session->internals.expire_time);
+	BUFFER_APPEND_NUM(&sb, session->internals.initial_negotiation_completed);
+	BUFFER_APPEND_NUM(&sb, session->internals.hsk_flags);
 	BUFFER_APPEND(&sb, &id, 1);
 
 	switch (id) {
@@ -185,6 +187,8 @@ int _gnutls_session_pack(gnutls_session_t session,
 		}
 	}
 
+	BUFFER_APPEND(&sb, &session->key.proto.tls13, sizeof(session->key.proto.tls13));
+
 	return _gnutls_buffer_to_datum(&sb, packed_session, 0);
 
 fail:
@@ -231,6 +235,8 @@ int _gnutls_session_unpack(gnutls_session_t session,
 		&sb, session->internals.resumed_security_parameters.timestamp);
 	BUFFER_POP_NUM(&sb, expire_time);
 	(void)expire_time;
+	BUFFER_POP_NUM(&sb, session->internals.initial_negotiation_completed);
+	BUFFER_POP_NUM(&sb, session->internals.hsk_flags);
 	BUFFER_POP(&sb, &id, 1);
 
 	switch (id) {
@@ -309,6 +315,8 @@ int _gnutls_session_unpack(gnutls_session_t session,
 			goto error;
 		}
 	}
+
+	BUFFER_POP(&sb, &session->key.proto.tls13, sizeof(session->key.proto.tls13));
 
 	ret = 0;
 
@@ -982,6 +990,9 @@ static int pack_record_parameters(gnutls_session_t session,
 	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->cipher->tagsize);
 	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->cipher->flags);
 
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->read.aead_tag_size);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->write.aead_tag_size);
+
 	_gnutls_write_uint32(ps->length - cur_size, ps->data + size_offset);
 
 	if (session->record_parameters[i]->mac) {
@@ -1059,6 +1070,9 @@ static int unpack_record_parameters(gnutls_session_t session,
 	BUFFER_POP_NUM(ps, cipher->flags);
 
 	session->record_parameters[i]->cipher = cipher;
+
+	BUFFER_POP_NUM(ps, session->record_parameters[i]->read.aead_tag_size);
+	BUFFER_POP_NUM(ps, session->record_parameters[i]->write.aead_tag_size);
 
 	BUFFER_POP_NUM(ps, pack_size);
 
