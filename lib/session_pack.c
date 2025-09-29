@@ -870,13 +870,6 @@ static int pack_security_parameters(gnutls_session_t session,
 	int size_offset;
 	size_t cur_size;
 
-	if (session->security_parameters.epoch_read !=
-		    session->security_parameters.epoch_write &&
-	    !(session->internals.hsk_flags & HSK_EARLY_START_USED)) {
-		gnutls_assert();
-		return GNUTLS_E_UNAVAILABLE_DURING_HANDSHAKE;
-	}
-
 	ret = _gnutls_epoch_get(session, EPOCH_READ_CURRENT, NULL);
 	if (ret < 0) {
 		gnutls_assert();
