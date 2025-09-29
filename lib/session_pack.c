@@ -318,6 +318,9 @@ int _gnutls_session_unpack(gnutls_session_t session,
 
 	BUFFER_POP(&sb, &session->key.proto.tls13, sizeof(session->key.proto.tls13));
 
+	memcpy(&session->security_parameters, &session->internals.resumed_security_parameters,
+		sizeof(security_parameters_st));
+
 	ret = 0;
 
 error:
