@@ -337,6 +337,7 @@ gnutls_idna_map@GNUTLS_3_4
 gnutls_idna_reverse_map@GNUTLS_3_4
 gnutls_init@GNUTLS_3_4
 gnutls_key_generate@GNUTLS_3_4
+gnutls_ktls_send_handshake_msg@GNUTLS_3_8_11
 gnutls_kx_get@GNUTLS_3_4
 gnutls_kx_get_id@GNUTLS_3_4
 gnutls_kx_get_name@GNUTLS_3_4
