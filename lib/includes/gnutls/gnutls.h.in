@@ -1535,6 +1535,10 @@ int gnutls_record_get_state(gnutls_session_t session, unsigned read,
 
 int gnutls_record_set_state(gnutls_session_t session, unsigned read,
 			    const unsigned char seq_number[8]);
+int gnutls_record_set_state2(gnutls_session_t session, unsigned read,
+			     gnutls_datum_t *mac_key, gnutls_datum_t *IV,
+			     gnutls_datum_t *cipher_key,
+			     const unsigned char seq_number[8]);
 
 typedef struct {
 	size_t low;
@@ -1868,6 +1872,9 @@ char *gnutls_session_get_desc(gnutls_session_t session);
 typedef int gnutls_certificate_verify_function(gnutls_session_t);
 void gnutls_session_set_verify_function(
 	gnutls_session_t session, gnutls_certificate_verify_function *func);
+
+int gnutls_session_force_get_data(gnutls_session_t session,
+	gnutls_datum_t *packed_session);
 
 /**
  * gnutls_vdata_types_t:

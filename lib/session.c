@@ -185,6 +185,36 @@ int gnutls_session_get_data2(gnutls_session_t session, gnutls_datum_t *data)
 }
 
 /**
+ * gnutls_session_force_get_data:
+ * @session: is a #gnutls_session_t type.
+ * @data: is a pointer to a datum that will hold the session.
+ *
+ * Returns necessary parameters to save a session.
+ *
+ * It is very unlikley you want to use this function, instead use
+ * gnutls_session_get_data2().
+ *
+ * This function will forcefully save the session, even if it isn't
+ * currently in a state where a resumption is possible. This should only
+ * be used to save the gnutls session where the connection has been offloaded.
+ *
+ * Returns: On success, %GNUTLS_E_SUCCESS (0) is returned, otherwise
+ *   an error code is returned.
+ **/
+int gnutls_session_force_get_data(gnutls_session_t session, gnutls_datum_t *data)
+{
+	int ret;
+
+	ret = _gnutls_session_pack(session, data);
+	if (ret < 0) {
+		gnutls_assert();
+		return ret;
+	}
+
+	return 0;
+}
+
+/**
  * gnutls_session_get_id:
  * @session: is a #gnutls_session_t type.
  * @session_id: is a pointer to space to hold the session id.

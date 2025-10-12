@@ -76,6 +76,11 @@ static int tls13_unpack_security_parameters(gnutls_session_t session,
 					    gnutls_buffer_st *packed_session);
 static int tls13_pack_security_parameters(gnutls_session_t session,
 					  gnutls_buffer_st *packed_session);
+static int pack_record_parameters(gnutls_session_t session,
+				  gnutls_buffer_st *ps, int i);
+static int unpack_record_parameters(gnutls_session_t session,
+				    gnutls_buffer_st *ps, int i);
+
 
 /* Since auth_info structures contain malloced data, this function
  * is required in order to pack these structures in a vector in
@@ -104,6 +109,8 @@ int _gnutls_session_pack(gnutls_session_t session,
 	BUFFER_APPEND_NUM(&sb, PACKED_SESSION_MAGIC);
 	BUFFER_APPEND_NUM(&sb, session->security_parameters.timestamp);
 	BUFFER_APPEND_NUM(&sb, session->internals.expire_time);
+	BUFFER_APPEND_NUM(&sb, session->internals.initial_negotiation_completed);
+	BUFFER_APPEND_NUM(&sb, session->internals.hsk_flags);
 	BUFFER_APPEND(&sb, &id, 1);
 
 	switch (id) {
@@ -172,6 +179,16 @@ int _gnutls_session_pack(gnutls_session_t session,
 		}
 	}
 
+	for (int i = 0; i < MAX_EPOCH_INDEX; i++) {
+		ret = pack_record_parameters(session, &sb, i);
+		if (ret < 0) {
+			gnutls_assert();
+			goto fail;
+		}
+	}
+
+	BUFFER_APPEND(&sb, &session->key.proto.tls13, sizeof(session->key.proto.tls13));
+
 	return _gnutls_buffer_to_datum(&sb, packed_session, 0);
 
 fail:
@@ -218,6 +235,8 @@ int _gnutls_session_unpack(gnutls_session_t session,
 		&sb, session->internals.resumed_security_parameters.timestamp);
 	BUFFER_POP_NUM(&sb, expire_time);
 	(void)expire_time;
+	BUFFER_POP_NUM(&sb, session->internals.initial_negotiation_completed);
+	BUFFER_POP_NUM(&sb, session->internals.hsk_flags);
 	BUFFER_POP(&sb, &id, 1);
 
 	switch (id) {
@@ -286,6 +305,21 @@ int _gnutls_session_unpack(gnutls_session_t session,
 			goto error;
 		}
 	}
+
+	for (int i = 0; i < MAX_EPOCH_INDEX; i++) {
+		ret = unpack_record_parameters(session, &sb, i);
+		if (ret == GNUTLS_E_INVALID_REQUEST) {
+			continue;
+		} else if (ret < 0) {
+			gnutls_assert();
+			goto error;
+		}
+	}
+
+	BUFFER_POP(&sb, &session->key.proto.tls13, sizeof(session->key.proto.tls13));
+
+	memcpy(&session->security_parameters, &session->internals.resumed_security_parameters,
+		sizeof(security_parameters_st));
 
 	ret = 0;
 
@@ -847,13 +881,6 @@ static int pack_security_parameters(gnutls_session_t session,
 	int size_offset;
 	size_t cur_size;
 
-	if (session->security_parameters.epoch_read !=
-		    session->security_parameters.epoch_write &&
-	    !(session->internals.hsk_flags & HSK_EARLY_START_USED)) {
-		gnutls_assert();
-		return GNUTLS_E_UNAVAILABLE_DURING_HANDSHAKE;
-	}
-
 	ret = _gnutls_epoch_get(session, EPOCH_READ_CURRENT, NULL);
 	if (ret < 0) {
 		gnutls_assert();
@@ -881,57 +908,207 @@ static int pack_security_parameters(gnutls_session_t session,
 	BUFFER_APPEND_NUM(ps, session->security_parameters.client_ctype);
 	BUFFER_APPEND_NUM(ps, session->security_parameters.server_ctype);
 
+	BUFFER_APPEND_NUM(ps, session->security_parameters.epoch_read);
+	BUFFER_APPEND_NUM(ps, session->security_parameters.epoch_write);
+	BUFFER_APPEND_NUM(ps, session->security_parameters.epoch_next);
+
 	BUFFER_APPEND(ps, session->security_parameters.cs->id, 2);
 
-	/* if we are under TLS 1.3 do not pack keys or params negotiated using an extension
-	 * they are not necessary */
-	if (!session->security_parameters.pversion->tls13_sem) {
-		BUFFER_APPEND_PFX1(ps,
-				   session->security_parameters.master_secret,
-				   GNUTLS_MASTER_SIZE);
-		BUFFER_APPEND_PFX1(ps,
-				   session->security_parameters.client_random,
-				   GNUTLS_RANDOM_SIZE);
-		BUFFER_APPEND_PFX1(ps,
-				   session->security_parameters.server_random,
-				   GNUTLS_RANDOM_SIZE);
+	BUFFER_APPEND_PFX1(ps,
+			   session->security_parameters.master_secret,
+			   GNUTLS_MASTER_SIZE);
+	BUFFER_APPEND_PFX1(ps,
+			   session->security_parameters.client_random,
+			   GNUTLS_RANDOM_SIZE);
+	BUFFER_APPEND_PFX1(ps,
+			   session->security_parameters.server_random,
+			   GNUTLS_RANDOM_SIZE);
 
-		/* reset max_record_recv_size if it was negotiated
-		 * using the record_size_limit extension */
-		if (session->internals.hsk_flags &
-		    HSK_RECORD_SIZE_LIMIT_NEGOTIATED) {
-			BUFFER_APPEND_NUM(ps,
-					  session->security_parameters
-						  .max_user_record_send_size);
-			BUFFER_APPEND_NUM(ps,
-					  session->security_parameters
-						  .max_user_record_recv_size);
-		} else {
-			BUFFER_APPEND_NUM(ps, session->security_parameters
-						      .max_record_recv_size);
-			BUFFER_APPEND_NUM(ps, session->security_parameters
-						      .max_record_send_size);
-		}
-
-		if (session->security_parameters.grp) {
-			BUFFER_APPEND_NUM(ps,
-					  session->security_parameters.grp->id);
-		} else {
-			BUFFER_APPEND_NUM(ps, 0);
-		}
-
-		BUFFER_APPEND_NUM(
-			ps, session->security_parameters.server_sign_algo);
-		BUFFER_APPEND_NUM(
-			ps, session->security_parameters.client_sign_algo);
-		BUFFER_APPEND_NUM(
-			ps, session->security_parameters.ext_master_secret);
-		BUFFER_APPEND_NUM(ps, session->security_parameters.etm);
+	/* reset max_record_recv_size if it was negotiated
+	 * using the record_size_limit extension */
+	if (session->internals.hsk_flags &
+	    HSK_RECORD_SIZE_LIMIT_NEGOTIATED) {
+		BUFFER_APPEND_NUM(ps,
+				  session->security_parameters
+					  .max_user_record_send_size);
+		BUFFER_APPEND_NUM(ps,
+				  session->security_parameters
+					  .max_user_record_recv_size);
+	} else {
+		BUFFER_APPEND_NUM(ps, session->security_parameters
+					      .max_record_recv_size);
+		BUFFER_APPEND_NUM(ps, session->security_parameters
+					      .max_record_send_size);
 	}
+
+	if (session->security_parameters.grp) {
+		BUFFER_APPEND_NUM(ps,
+				  session->security_parameters.grp->id);
+	} else {
+		BUFFER_APPEND_NUM(ps, 0);
+	}
+
+	BUFFER_APPEND_NUM(
+		ps, session->security_parameters.server_sign_algo);
+	BUFFER_APPEND_NUM(
+		ps, session->security_parameters.client_sign_algo);
+	BUFFER_APPEND_NUM(
+		ps, session->security_parameters.ext_master_secret);
+	BUFFER_APPEND_NUM(ps, session->security_parameters.etm);
 
 	_gnutls_write_uint32(ps->length - cur_size, ps->data + size_offset);
 
 	return 0;
+}
+
+static int pack_record_parameters(gnutls_session_t session,
+				  gnutls_buffer_st *ps, int i)
+{
+	int ret;
+	int size_offset;
+	size_t cur_size;
+
+	size_offset = ps->length;
+	BUFFER_APPEND_NUM(ps, 0);
+	cur_size = ps->length;
+
+	if (session->record_parameters[i] == NULL) {
+		return 0;
+	}
+
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->epoch);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->initialized);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->usage_cnt);
+
+	BUFFER_APPEND_PFX4(ps, session->record_parameters[i]->cipher->name,
+			   strlen(session->record_parameters[i]->cipher->name));
+
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->cipher->id);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->cipher->blocksize);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->cipher->keysize);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->cipher->type);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->cipher->implicit_iv);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->cipher->explicit_iv);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->cipher->cipher_iv);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->cipher->tagsize);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->cipher->flags);
+
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->read.aead_tag_size);
+	BUFFER_APPEND_NUM(ps, session->record_parameters[i]->write.aead_tag_size);
+
+	_gnutls_write_uint32(ps->length - cur_size, ps->data + size_offset);
+
+	if (session->record_parameters[i]->mac) {
+		size_offset = ps->length;
+		BUFFER_APPEND_NUM(ps, 0);
+		cur_size = ps->length;
+
+		BUFFER_APPEND_PFX4(ps, session->record_parameters[i]->mac->name,
+				   strlen(session->record_parameters[i]->mac->name));
+
+		BUFFER_APPEND_NUM(ps, session->record_parameters[i]->mac->id);
+		BUFFER_APPEND_NUM(ps, session->record_parameters[i]->mac->output_size);
+		BUFFER_APPEND_NUM(ps, session->record_parameters[i]->mac->key_size);
+		BUFFER_APPEND_NUM(ps, session->record_parameters[i]->mac->nonce_size);
+		BUFFER_APPEND_NUM(ps, session->record_parameters[i]->mac->placeholder);
+		BUFFER_APPEND_NUM(ps, session->record_parameters[i]->mac->block_size);
+		BUFFER_APPEND_NUM(ps, session->record_parameters[i]->mac->flags);
+
+		_gnutls_write_uint32(ps->length - cur_size, ps->data + size_offset);
+	}
+
+	return 0;
+}
+
+static int unpack_record_parameters(gnutls_session_t session,
+				    gnutls_buffer_st *ps, int i)
+{
+	size_t pack_size;
+	int ret;
+	gnutls_datum_t t;
+	cipher_entry_st *cipher = gnutls_malloc(sizeof(cipher_entry_st));
+	mac_entry_st *mac = gnutls_malloc(sizeof(mac_entry_st));
+
+	BUFFER_POP_NUM(ps, pack_size);
+
+	if (pack_size == 0) {
+		gnutls_free(cipher);
+		gnutls_free(mac);
+		return GNUTLS_E_INVALID_REQUEST;
+	}
+
+	if (session->record_parameters[i] == NULL) {
+		session->record_parameters[i] = gnutls_calloc(1, sizeof(record_parameters_st));
+		if (session->record_parameters[i] == NULL) {
+			gnutls_free(cipher);
+			gnutls_free(mac);
+			return gnutls_assert_val(GNUTLS_E_MEMORY_ERROR);
+		}
+	}
+
+	BUFFER_POP_NUM(ps, session->record_parameters[i]->epoch);
+	BUFFER_POP_NUM(ps, session->record_parameters[i]->initialized);
+	BUFFER_POP_NUM(ps, session->record_parameters[i]->usage_cnt);
+
+	/* cipher name */
+	ret = _gnutls_buffer_pop_datum_prefix32(ps, &t);
+	if (ret < 0) {
+		gnutls_free(cipher);
+		gnutls_free(mac);
+		ret = GNUTLS_E_PARSING_ERROR;
+		gnutls_assert();
+		goto error;
+	}
+	cipher->name = gnutls_malloc(t.size);
+	memcpy((void *)cipher->name, t.data, t.size);
+
+	BUFFER_POP_NUM(ps, cipher->id);
+	BUFFER_POP_NUM(ps, cipher->blocksize);
+	BUFFER_POP_NUM(ps, cipher->keysize);
+	BUFFER_POP_NUM(ps, cipher->type);
+	BUFFER_POP_NUM(ps, cipher->implicit_iv);
+	BUFFER_POP_NUM(ps, cipher->explicit_iv);
+	BUFFER_POP_NUM(ps, cipher->cipher_iv);
+	BUFFER_POP_NUM(ps, cipher->tagsize);
+	BUFFER_POP_NUM(ps, cipher->flags);
+
+	session->record_parameters[i]->cipher = cipher;
+
+	BUFFER_POP_NUM(ps, session->record_parameters[i]->read.aead_tag_size);
+	BUFFER_POP_NUM(ps, session->record_parameters[i]->write.aead_tag_size);
+
+	BUFFER_POP_NUM(ps, pack_size);
+
+	if (pack_size == 0) {
+		gnutls_free(mac);
+	} else {
+		/* mac name */
+		ret = _gnutls_buffer_pop_datum_prefix32(ps, &t);
+		if (ret < 0) {
+			gnutls_free(cipher);
+			gnutls_free(mac);
+			ret = GNUTLS_E_PARSING_ERROR;
+			gnutls_assert();
+			goto error;
+		}
+		mac->name = gnutls_malloc(t.size);
+		memcpy((void *)mac->name, t.data, t.size);
+
+		BUFFER_POP_NUM(ps, mac->id);
+		BUFFER_POP_NUM(ps, mac->output_size);
+		BUFFER_POP_NUM(ps, mac->key_size);
+		BUFFER_POP_NUM(ps, mac->nonce_size);
+		BUFFER_POP_NUM(ps, mac->placeholder);
+		BUFFER_POP_NUM(ps, mac->block_size);
+		BUFFER_POP_NUM(ps, mac->flags);
+
+		session->record_parameters[i]->mac = mac;
+	}
+
+	ret = 0;
+
+error:
+	return ret;
 }
 
 static int unpack_security_parameters(gnutls_session_t session,
@@ -990,79 +1167,91 @@ static int unpack_security_parameters(gnutls_session_t session,
 		ps,
 		session->internals.resumed_security_parameters.server_ctype);
 
+	BUFFER_POP_NUM(
+		ps,
+		session->internals.resumed_security_parameters.epoch_read);
+	BUFFER_POP_NUM(
+		ps,
+		session->internals.resumed_security_parameters.epoch_write);
+	BUFFER_POP_NUM(
+		ps,
+		session->internals.resumed_security_parameters.epoch_next);
+
 	BUFFER_POP(ps, cs, 2);
 	session->internals.resumed_security_parameters.cs =
 		ciphersuite_to_entry(cs);
 	if (session->internals.resumed_security_parameters.cs == NULL)
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
-	if (!session->internals.resumed_security_parameters.pversion->tls13_sem) {
-		/* master secret */
-		ret = _gnutls_buffer_pop_datum_prefix8(ps, &t);
-		if (ret < 0) {
-			ret = GNUTLS_E_PARSING_ERROR;
-			gnutls_assert();
-			goto error;
-		}
-		if (t.size == GNUTLS_MASTER_SIZE)
-			memcpy(session->internals.resumed_security_parameters
-				       .master_secret,
-			       t.data, t.size);
+	/* master secret */
+	ret = _gnutls_buffer_pop_datum_prefix8(ps, &t);
+	if (ret < 0) {
+		ret = GNUTLS_E_PARSING_ERROR;
+		gnutls_assert();
+		goto error;
+	}
+	if (t.size == GNUTLS_MASTER_SIZE)
+		memcpy(session->internals.resumed_security_parameters
+			       .master_secret,
+		       t.data, t.size);
 
-		/* client random */
-		ret = _gnutls_buffer_pop_datum_prefix8(ps, &t);
-		if (ret < 0) {
-			ret = GNUTLS_E_PARSING_ERROR;
-			gnutls_assert();
-			goto error;
-		}
-		if (t.size == GNUTLS_RANDOM_SIZE)
-			memcpy(session->internals.resumed_security_parameters
-				       .client_random,
-			       t.data, t.size);
+	/* client random */
+	ret = _gnutls_buffer_pop_datum_prefix8(ps, &t);
+	if (ret < 0) {
+		ret = GNUTLS_E_PARSING_ERROR;
+		gnutls_assert();
+		goto error;
+	}
+	if (t.size == GNUTLS_RANDOM_SIZE)
+		memcpy(session->internals.resumed_security_parameters
+			       .client_random,
+		       t.data, t.size);
 
-		/* server random */
-		ret = _gnutls_buffer_pop_datum_prefix8(ps, &t);
-		if (ret < 0) {
-			ret = GNUTLS_E_PARSING_ERROR;
-			gnutls_assert();
-			goto error;
-		}
-		if (t.size == GNUTLS_RANDOM_SIZE)
-			memcpy(session->internals.resumed_security_parameters
-				       .server_random,
-			       t.data, t.size);
+	/* server random */
+	ret = _gnutls_buffer_pop_datum_prefix8(ps, &t);
+	if (ret < 0) {
+		ret = GNUTLS_E_PARSING_ERROR;
+		gnutls_assert();
+		goto error;
+	}
+	if (t.size == GNUTLS_RANDOM_SIZE)
+		memcpy(session->internals.resumed_security_parameters
+			       .server_random,
+		       t.data, t.size);
 
-		BUFFER_POP_NUM(ps,
-			       session->internals.resumed_security_parameters
-				       .max_record_send_size);
-		BUFFER_POP_NUM(ps,
-			       session->internals.resumed_security_parameters
-				       .max_record_recv_size);
+	BUFFER_POP_NUM(ps,
+		       session->internals.resumed_security_parameters
+			       .max_record_send_size);
+	session->internals.resumed_security_parameters.max_user_record_send_size =
+		session->internals.resumed_security_parameters.max_record_send_size;
+	BUFFER_POP_NUM(ps,
+		       session->internals.resumed_security_parameters
+			       .max_record_recv_size);
+	session->internals.resumed_security_parameters.max_user_record_recv_size =
+		session->internals.resumed_security_parameters.max_record_recv_size;
 
-		BUFFER_POP_NUM(ps, ret);
-		session->internals.resumed_security_parameters.grp =
-			_gnutls_id_to_group(ret);
-		/* it can be null */
+	BUFFER_POP_NUM(ps, ret);
+	session->internals.resumed_security_parameters.grp =
+		_gnutls_id_to_group(ret);
+	/* it can be null */
 
-		BUFFER_POP_NUM(ps,
-			       session->internals.resumed_security_parameters
-				       .server_sign_algo);
-		BUFFER_POP_NUM(ps,
-			       session->internals.resumed_security_parameters
-				       .client_sign_algo);
-		BUFFER_POP_NUM(ps,
-			       session->internals.resumed_security_parameters
-				       .ext_master_secret);
-		BUFFER_POP_NUM(
-			ps, session->internals.resumed_security_parameters.etm);
+	BUFFER_POP_NUM(ps,
+		       session->internals.resumed_security_parameters
+			       .server_sign_algo);
+	BUFFER_POP_NUM(ps,
+		       session->internals.resumed_security_parameters
+			       .client_sign_algo);
+	BUFFER_POP_NUM(ps,
+		       session->internals.resumed_security_parameters
+			       .ext_master_secret);
+	BUFFER_POP_NUM(
+		ps, session->internals.resumed_security_parameters.etm);
 
-		if (session->internals.resumed_security_parameters
-				    .max_record_recv_size == 0 ||
-		    session->internals.resumed_security_parameters
-				    .max_record_send_size == 0) {
-			return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
-		}
+	if (session->internals.resumed_security_parameters
+			    .max_record_recv_size == 0 ||
+	    session->internals.resumed_security_parameters
+			    .max_record_send_size == 0) {
+		return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 	}
 
 	ret = 0;

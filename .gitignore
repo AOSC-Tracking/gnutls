@@ -764,6 +764,7 @@ tests/ssl3.0-cert-key-exchange
 tests/ssl30-cert-key-exchange
 tests/ssl30-cipher-neg
 tests/ssl30-server-kx-neg
+tests/state-save-restore
 tests/status-request
 tests/status-request-ext
 tests/status-request-missing
