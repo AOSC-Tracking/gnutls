@@ -1769,6 +1769,82 @@ int gnutls_record_get_state(gnutls_session_t session, unsigned read,
 }
 
 /**
+ * gnutls_record_set_state2:
+ * @session: is a #gnutls_session_t type
+ * @read: if non-zero the read parameters are returned, otherwise the write
+ * @mac_key: the key used for MAC (if a MAC is used)
+ * @IV: the initialization vector or nonce used
+ * @cipher_key: the cipher key
+ * @seq_number: A 64-bit sequence number
+ *
+ * This function will set the parameters of the current record state.
+ * This function is useful if sending and receiving are offloaded from
+ * gnutls. That is, if gnutls_record_get_state() was used.
+ *
+ * Returns: %GNUTLS_E_SUCCESS on success, or an error code.
+ *
+ * Since 3.8.10
+ **/
+int gnutls_record_set_state2(gnutls_session_t session, unsigned read,
+			     gnutls_datum_t *mac_key, gnutls_datum_t *IV,
+			     gnutls_datum_t *cipher_key,
+			     const unsigned char seq_number[8])
+{
+	record_parameters_st *record_params;
+	record_state_st *record_state;
+	gnutls_aead_cipher_hd_t handle;
+	int epoch, ret;
+
+	if (read)
+		epoch = EPOCH_READ_CURRENT;
+	else
+		epoch = EPOCH_WRITE_CURRENT;
+
+	ret = _gnutls_epoch_get(session, epoch, &record_params);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	if (!record_params->initialized)
+		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
+
+	if (read)
+		record_state = &record_params->read;
+	else
+		record_state = &record_params->write;
+
+	if (mac_key) {
+		memcpy(record_state->mac_key, mac_key->data, mac_key->size);
+		record_state->mac_key_size = mac_key->size;
+	}
+
+	if (IV) {
+		memcpy(record_state->iv, IV->data, IV->size);
+		record_state->iv_size = IV->size;
+	}
+
+	if (cipher_key) {
+		memcpy(record_state->key, cipher_key->data, cipher_key->size);
+		record_state->key_size = cipher_key->size;
+
+		ret = gnutls_aead_cipher_init(&handle, record_params->cipher->id, cipher_key);
+		if (ret < 0) {
+			gnutls_free(handle);
+			return ret;
+		}
+
+		record_state->ctx.aead = *handle;
+	}
+
+	record_state->sequence_number = _gnutls_read_uint64(seq_number);
+
+	if (IS_DTLS(session)) {
+		_dtls_reset_window(record_params);
+	}
+
+	return 0;
+}
+
+/**
  * gnutls_record_set_state:
  * @session: is a #gnutls_session_t type
  * @read: if non-zero the read parameters are returned, otherwise the write
