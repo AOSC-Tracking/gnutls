@@ -1008,10 +1008,10 @@ int _gnutls_ktls_send_control_msg(gnutls_session_t session,
 	return data_size;
 }
 
-int _gnutls_ktls_send_handshake_msg(gnutls_session_t session,
-				    gnutls_record_encryption_level_t level,
-				    gnutls_handshake_description_t htype,
-				    const void *data, size_t data_size)
+int gnutls_ktls_send_handshake_msg(gnutls_session_t session,
+				   gnutls_record_encryption_level_t level,
+				   gnutls_handshake_description_t htype,
+				   const void *data, size_t data_size)
 {
 	return _gnutls_ktls_send_control_msg(session, GNUTLS_HANDSHAKE, data,
 					     data_size);
@@ -1215,10 +1215,10 @@ int _gnutls_ktls_send_control_msg(gnutls_session_t session,
 	return gnutls_assert_val(GNUTLS_E_UNIMPLEMENTED_FEATURE);
 }
 
-int _gnutls_ktls_send_handshake_msg(gnutls_session_t session,
-				    gnutls_record_encryption_level_t level,
-				    gnutls_handshake_description_t htype,
-				    const void *data, size_t data_size)
+int gnutls_ktls_send_handshake_msg(gnutls_session_t session,
+				   gnutls_record_encryption_level_t level,
+				   gnutls_handshake_description_t htype,
+				   const void *data, size_t data_size)
 {
 	(void)level;
 	return gnutls_assert_val(GNUTLS_E_UNIMPLEMENTED_FEATURE);

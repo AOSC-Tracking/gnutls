@@ -447,6 +447,7 @@ APIMANS += gnutls_idna_map.3
 APIMANS += gnutls_idna_reverse_map.3
 APIMANS += gnutls_init.3
 APIMANS += gnutls_key_generate.3
+APIMANS += gnutls_ktls_send_handshake_msg.3
 APIMANS += gnutls_kx_get.3
 APIMANS += gnutls_kx_get_id.3
 APIMANS += gnutls_kx_get_name.3

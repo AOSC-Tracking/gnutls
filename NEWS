@@ -27,6 +27,10 @@ See the end for copying conditions.
    multiple tokens, the "path" configuration keyword was replaced with
    the "url" keyword.
 
+** libgnutls: Expose the gnutls_ktls_send_handshake_msg() function to
+   allow libraries to set it as the handshake read function with
+   gnutls_handshake_set_read_function().
+
 ** API and ABI modifications:
 gnutls_psk_allocate_client_credentials2: New function
 gnutls_psk_allocate_server_credentials2: New function
