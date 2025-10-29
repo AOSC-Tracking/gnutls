@@ -1460,6 +1460,12 @@ GNUTLS_3_8_11
 	gnutls_audit_push_context;
 	gnutls_audit_pop_context;
 	gnutls_audit_current_context;
+	gnutls_secure_malloc;
+	gnutls_malloc;
+	gnutls_free;
+	gnutls_realloc;
+	gnutls_calloc;
+	gnutls_strdup;
  local:
 	*;
 } GNUTLS_3_8_6;

@@ -25,13 +25,46 @@
 #include "num.h"
 #include "xalloc-oversized.h"
 
-gnutls_alloc_function gnutls_secure_malloc = malloc;
-gnutls_alloc_function gnutls_malloc = malloc;
-gnutls_free_function gnutls_free = free;
-gnutls_realloc_function gnutls_realloc = realloc;
+#ifdef __ELF__
+/* Memory functions provided as a regular function symbol */
+__asm__(".symver gnutls_secure_malloc_fn,gnutls_secure_malloc@@GNUTLS_3_8_11");
+__asm__(".symver gnutls_malloc_fn,gnutls_malloc@@GNUTLS_3_8_11");
+__asm__(".symver gnutls_free_fn,gnutls_free@@GNUTLS_3_8_11");
+__asm__(".symver gnutls_realloc_fn,gnutls_realloc@@GNUTLS_3_8_11");
+__asm__(".symver gnutls_calloc_fn,gnutls_calloc@@GNUTLS_3_8_11");
+__asm__(".symver gnutls_strdup_fn,gnutls_strdup@@GNUTLS_3_8_11");
 
-void *(*gnutls_calloc)(size_t, size_t) = calloc;
-char *(*gnutls_strdup)(const char *) = _gnutls_strdup;
+/* Memory functions previously provided as a pointer indirection */
+__asm__(".symver gnutls_secure_malloc_ind,gnutls_secure_malloc@GNUTLS_3_4");
+__asm__(".symver gnutls_malloc_ind,gnutls_malloc@GNUTLS_3_4");
+__asm__(".symver gnutls_free_ind,gnutls_free@GNUTLS_3_4");
+__asm__(".symver gnutls_realloc_ind,gnutls_realloc@GNUTLS_3_4");
+__asm__(".symver gnutls_calloc_ind,gnutls_calloc@GNUTLS_3_4");
+__asm__(".symver gnutls_strdup_ind,gnutls_strdup@GNUTLS_3_4");
+#else /* __ELF__ */
+#define gnutls_secure_malloc_ind gnutls_secure_malloc
+#define gnutls_malloc_ind gnutls_malloc
+#define gnutls_free_ind gnutls_free
+#define gnutls_realloc_ind gnutls_realloc
+
+#define gnutls_calloc_ind gnutls_calloc
+#define gnutls_strdup_ind gnutls_strdup
+#endif /* !__ELF__ */
+
+extern void *gnutls_secure_malloc_fn(size_t s);
+extern void *gnutls_malloc_fn(size_t s);
+extern void gnutls_free_fn(void *ptr);
+extern void *gnutls_realloc_fn(void *ptr, size_t s);
+extern void *gnutls_calloc_fn(size_t nmemb, size_t size);
+extern char *gnutls_strdup_fn(const char *str);
+
+gnutls_alloc_function gnutls_secure_malloc_ind = malloc;
+gnutls_alloc_function gnutls_malloc_ind = malloc;
+gnutls_free_function gnutls_free_ind = free;
+gnutls_realloc_function gnutls_realloc_ind = realloc;
+
+void *(*gnutls_calloc_ind)(size_t, size_t) = calloc;
+char *(*gnutls_strdup_ind)(const char *) = _gnutls_strdup;
 
 /* This realloc will free ptr in case realloc
  * fails.
@@ -91,24 +124,25 @@ void *_gnutls_reallocarray(void *ptr, size_t nmemb, size_t size)
 		       gnutls_realloc(ptr, nmemb * size);
 }
 
-#if 0
-/* don't use them. They are included for documentation.
- */
+void *gnutls_secure_malloc_fn(size_t s)
+{
+	return malloc(s);
+}
 
 /**
  * gnutls_malloc:
  * @s: size to allocate in bytes
  *
- * This function will allocate 's' bytes data, and
- * return a pointer to memory. This function is supposed
- * to be used by callbacks.
+ * This function will allocate @s bytes data, and
+ * return a pointer to memory.
  *
- * The allocation function used is the one set by
- * gnutls_global_set_mem_functions().
+ * This function should not be used in application code.
+ *
+ * Returns: a pointer to allocated memory block, or %NULL upon failure
  **/
-void *gnutls_malloc(size_t s)
+void *gnutls_malloc_fn(size_t s)
 {
-	int x;
+	return malloc(s);
 }
 
 /**
@@ -117,16 +151,63 @@ void *gnutls_malloc(size_t s)
  *
  * This function will free data pointed by ptr.
  *
- * The deallocation function used is the one set by
- * gnutls_global_set_mem_functions().
- *
+ * This function should be used to deallocate memory if the library
+ * allocate it.
  **/
-void gnutls_free(void *ptr)
+void gnutls_free_fn(void *ptr)
 {
-	int x;
+	return free(ptr);
 }
 
-#endif
+/**
+ * gnutls_realloc:
+ * @ptr: pointer to memory
+ * @s: size to allocate in bytes
+ *
+ * This function will changes the size of memory block pointed by @ptr
+ * to @s bytes.
+ *
+ * This function should not be used in application code.
+ *
+ * Returns: a pointer to allocated memory block, or %NULL upon failure
+ **/
+void *gnutls_realloc_fn(void *ptr, size_t s)
+{
+	return realloc(ptr, s);
+}
+
+/**
+ * gnutls_calloc:
+ * @nmemb: size to each member
+ * @size: count of members
+ *
+ * This function will allocate @nmemb elements of @size bytes, and
+ * return a pointer to memory.
+ *
+ * This function should not be used in application code.
+ *
+ * Returns: a pointer to allocated memory block, or %NULL upon failure
+ **/
+void *gnutls_calloc_fn(size_t nmemb, size_t size)
+{
+	return calloc(nmemb, size);
+}
+
+/**
+ * gnutls_strdup:
+ * @str: a string to be copied
+ *
+ * This function will create a copy of @str on an allocated memory
+ * block.
+ *
+ * This function should not be used in application code.
+ *
+ * Returns: a pointer to allocated memory block, or %NULL upon failure
+ **/
+char *gnutls_strdup_fn(const char *str)
+{
+	return _gnutls_strdup(str);
+}
 
 /* Returns 1 if the provided buffer is all zero.
  * It leaks no information via timing.
