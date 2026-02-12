@@ -1552,42 +1552,20 @@ fail:
 	if (unlikely(dig_size + salt_size + 2 > pub_size))               \
 	return gnutls_assert_val(err)
 
-static int _rsa_pss_sign_digest_tr(gnutls_digest_algorithm_t dig,
+typedef int rsa_pss_sign_func(const struct rsa_public_key *,
+			      const struct rsa_private_key *, void *,
+			      nettle_random_func *, size_t, const uint8_t *,
+			      const uint8_t *, mpz_t);
+
+static int _rsa_pss_sign_digest_tr(rsa_pss_sign_func *sign_func,
 				   const struct rsa_public_key *pub,
 				   const struct rsa_private_key *priv,
 				   void *rnd_ctx, nettle_random_func *rnd_func,
 				   size_t salt_size, const uint8_t *digest,
 				   mpz_t s)
 {
-	int (*sign_func)(const struct rsa_public_key *,
-			 const struct rsa_private_key *, void *,
-			 nettle_random_func *, size_t, const uint8_t *,
-			 const uint8_t *, mpz_t);
 	uint8_t *salt = NULL;
-	size_t hash_size;
 	int ret;
-
-	switch (dig) {
-	case GNUTLS_DIG_SHA256:
-		sign_func = rsa_pss_sha256_sign_digest_tr;
-		hash_size = 32;
-		break;
-	case GNUTLS_DIG_SHA384:
-		sign_func = rsa_pss_sha384_sign_digest_tr;
-		hash_size = 48;
-		break;
-	case GNUTLS_DIG_SHA512:
-		sign_func = rsa_pss_sha512_sign_digest_tr;
-		hash_size = 64;
-		break;
-	default:
-		gnutls_assert();
-		return GNUTLS_E_UNKNOWN_ALGORITHM;
-	}
-
-	/* This is also checked in pss_encode_mgf1, but error out earlier.  */
-	CHECK_INVALID_RSA_PSS_PARAMS(hash_size, salt_size, pub->size,
-				     GNUTLS_E_PK_INVALID_PUBKEY_PARAMS);
 
 	if (salt_size > 0) {
 		salt = gnutls_malloc(salt_size);
@@ -1858,6 +1836,39 @@ static int ml_dsa_generate_keypair(gnutls_pk_algorithm_t algo MAYBE_UNUSED,
 }
 #endif
 
+static const uint8_t *prepare_hash(const mac_entry_st *me,
+				   const gnutls_x509_spki_st *sign_params,
+				   const gnutls_datum_t *vdata,
+				   unsigned int *hash_len,
+				   uint8_t buffer[MAX_HASH_SIZE])
+{
+	uint8_t *hash;
+
+	if (sign_params->flags & GNUTLS_PK_FLAG_PREHASHED) {
+		if (*hash_len > vdata->size) {
+			gnutls_assert();
+			_gnutls_debug_log(
+				"Security level of algorithm requires hash %s(%d) or better (have: %d)\n",
+				_gnutls_mac_get_name(me), *hash_len,
+				(int)vdata->size);
+			*hash_len = vdata->size;
+		}
+		hash = vdata->data;
+	} else {
+		int ret;
+
+		ret = _gnutls_hash_fast(MAC_TO_DIG(me->id), vdata->data,
+					vdata->size, buffer);
+		if (ret < 0) {
+			gnutls_assert();
+			return NULL;
+		}
+		hash = buffer;
+	}
+
+	return hash;
+}
+
 /* This is the lower-level part of privkey_sign_raw_data().
  *
  * It accepts data in the appropriate hash form, i.e., DigestInfo
@@ -1873,6 +1884,8 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 				const gnutls_x509_spki_st *sign_params)
 {
 	int ret;
+	uint8_t hash_buf[MAX_HASH_SIZE];
+	const uint8_t *hash;
 	unsigned int hash_len;
 	const mac_entry_st *me;
 	bool not_approved = false;
@@ -1903,6 +1916,13 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_EDDSA_ED25519: /* we do EdDSA */
 	case GNUTLS_PK_EDDSA_ED448: {
 		const gnutls_ecc_curve_entry_st *e;
+
+		/* This implementation only supports PureEdDSA */
+		if (unlikely(sign_params->flags & GNUTLS_PK_FLAG_PREHASHED)) {
+			ret = gnutls_assert_val(
+				GNUTLS_E_UNSUPPORTED_SIGNATURE_ALGORITHM);
+			goto cleanup;
+		}
 
 		if (unlikely(get_eddsa_curve(algo) != pk_params->curve)) {
 			ret = gnutls_assert_val(GNUTLS_E_ECC_UNSUPPORTED_CURVE);
@@ -1967,19 +1987,19 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 		/* This call will return a valid MAC entry and
 		 * getters will check that is not null anyway. */
 		me = hash_to_entry(_gnutls_gost_digest(pk_params->algo));
-		if (_gnutls_mac_get_algo_len(me) != vdata->size) {
-			_gnutls_debug_log(
-				"Security level of algorithm requires hash %s(%zd)\n",
-				_gnutls_mac_get_name(me),
-				_gnutls_mac_get_algo_len(me));
-			ret = gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
+		hash_len = _gnutls_mac_get_algo_len(me);
+
+		hash = prepare_hash(me, sign_params, vdata, &hash_len,
+				    hash_buf);
+		if (hash == NULL) {
+			ret = gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 			goto cleanup;
 		}
 
 		dsa_signature_init(&sig);
 
-		gostdsa_sign(&priv, NULL, rnd_tmpkey_func, vdata->size,
-			     vdata->data, &sig);
+		gostdsa_sign(&priv, NULL, rnd_tmpkey_func, hash_len, hash,
+			     &sig);
 
 		ret = _gnutls_encode_gost_rs(signature, &sig.r, &sig.s,
 					     (ecc_bit_size(curve) + 7) / 8);
@@ -2018,6 +2038,17 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 			not_approved = true;
 		}
 
+		/* Only SHA-2 is allowed in FIPS 140-3 */
+		switch (DIG_TO_MAC(sign_params->dsa_dig)) {
+		case GNUTLS_MAC_SHA256:
+		case GNUTLS_MAC_SHA384:
+		case GNUTLS_MAC_SHA512:
+		case GNUTLS_MAC_SHA224:
+			break;
+		default:
+			not_approved = true;
+		}
+
 		ret = _ecc_params_to_privkey(pk_params, &priv, curve);
 		if (ret < 0) {
 			gnutls_assert();
@@ -2028,23 +2059,11 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 
 		me = _gnutls_dsa_q_to_hash(pk_params, &hash_len);
 
-		if (hash_len > vdata->size) {
-			gnutls_assert();
-			_gnutls_debug_log(
-				"Security level of algorithm requires hash %s(%d) or better\n",
-				_gnutls_mac_get_name(me), hash_len);
-			hash_len = vdata->size;
-		}
-
-		/* Only SHA-2 is allowed in FIPS 140-3 */
-		switch (DIG_TO_MAC(sign_params->dsa_dig)) {
-		case GNUTLS_MAC_SHA256:
-		case GNUTLS_MAC_SHA384:
-		case GNUTLS_MAC_SHA512:
-		case GNUTLS_MAC_SHA224:
-			break;
-		default:
-			not_approved = true;
+		hash = prepare_hash(me, sign_params, vdata, &hash_len,
+				    hash_buf);
+		if (hash == NULL) {
+			ret = gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
+			goto cleanup;
 		}
 
 		_gnutls_audit_data("pk::curve", CRAU_STRING,
@@ -2065,8 +2084,8 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 			ret = _gnutls_dsa_compute_k(
 				h, mpz_limbs_read(q), priv.p,
 				ecc_size(priv.ecc), ecc_bit_size(priv.ecc),
-				DIG_TO_MAC(sign_params->dsa_dig), vdata->data,
-				vdata->size);
+				DIG_TO_MAC(sign_params->dsa_dig), hash,
+				hash_len);
 			if (ret < 0)
 				goto ecdsa_cleanup;
 
@@ -2082,8 +2101,8 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 			random_ctx = NULL;
 			random_func = rnd_nonce_func;
 		}
-		ecdsa_sign(&priv, random_ctx, random_func, hash_len,
-			   vdata->data, &sig);
+		ecdsa_sign(&priv, random_ctx, random_func, hash_len, hash,
+			   &sig);
 
 		/* prevent memory leaks */
 		if (HAVE_LIB_ERROR()) {
@@ -2130,13 +2149,11 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 
 		me = _gnutls_dsa_q_to_hash(pk_params, &hash_len);
 
-		if (hash_len > vdata->size) {
-			gnutls_assert();
-			_gnutls_debug_log(
-				"Security level of algorithm requires hash %s(%d) or better (have: %d)\n",
-				_gnutls_mac_get_name(me), hash_len,
-				(int)vdata->size);
-			hash_len = vdata->size;
+		hash = prepare_hash(me, sign_params, vdata, &hash_len,
+				    hash_buf);
+		if (hash == NULL) {
+			ret = gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
+			goto cleanup;
 		}
 
 		bits = mpz_sizeinbase(pub.p, 2);
@@ -2150,8 +2167,8 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 				h, mpz_limbs_read(pub.q),
 				mpz_limbs_read(TOMPZ(priv)), mpz_size(pub.q),
 				mpz_sizeinbase(pub.q, 2),
-				DIG_TO_MAC(sign_params->dsa_dig), vdata->data,
-				vdata->size);
+				DIG_TO_MAC(sign_params->dsa_dig), hash,
+				hash_len);
 			if (ret < 0)
 				goto dsa_fail;
 
@@ -2168,7 +2185,7 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 			random_func = rnd_nonce_func;
 		}
 		ret = dsa_sign(&pub, TOMPZ(priv), random_ctx, random_func,
-			       hash_len, vdata->data, &sig);
+			       hash_len, hash, &sig);
 		if (ret == 0 || HAVE_LIB_ERROR()) {
 			gnutls_assert();
 			ret = GNUTLS_E_PK_SIGN_FAILED;
@@ -2238,8 +2255,20 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 			ret = _gnutls_set_datum(&digest_info, vdata->data,
 						vdata->size);
 		} else {
+			gnutls_datum_t digest;
+
+			me = hash_to_entry(sign_params->rsa_pkcs1_dig);
+			digest.size = _gnutls_mac_get_algo_len(me);
+			digest.data = (uint8_t *)prepare_hash(
+				me, sign_params, vdata, &digest.size, hash_buf);
+			if (digest.data == NULL) {
+				ret = gnutls_assert_val(
+					GNUTLS_E_INTERNAL_ERROR);
+				goto cleanup;
+			}
+
 			ret = gnutls_encode_ber_digest_info(
-				sign_params->rsa_pkcs1_dig, vdata,
+				sign_params->rsa_pkcs1_dig, &digest,
 				&digest_info);
 		}
 		if (ret < 0) {
@@ -2271,6 +2300,7 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_RSA_PSS: {
 		struct rsa_private_key priv;
 		struct rsa_public_key pub;
+		rsa_pss_sign_func *sign_func;
 		nettle_random_func *random_func;
 		mpz_t s;
 		size_t bits;
@@ -2286,37 +2316,69 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 		bits = mpz_sizeinbase(pub.n, 2);
 
 		/* RSA modulus size should be 2048-bit or larger in FIPS
-		 * 140-3.  In addition to this, only SHA-2 is allowed
-		 * for SigGen; however, Nettle only support SHA256,
-		 * SHA384, and SHA512 for RSA-PSS (see
-		 * _rsa_pss_sign_digest_tr in this file for details).
+		 * 140-3.
 		 */
 		if (unlikely(bits < 2048)) {
 			not_approved = true;
 		}
 
-		mpz_init(s);
-
 		me = hash_to_entry(sign_params->rsa_pss_dig);
+		hash_len = _gnutls_mac_get_algo_len(me);
 
-		_gnutls_audit_data("pk::bits", CRAU_WORD, bits, "pk::hash",
-				   CRAU_STRING, _gnutls_mac_get_name(me), NULL);
+		/* Only SHA-2 is allowed for SigGen; however, Nettle
+		 * only support SHA256, SHA384, and SHA512 for
+		 * RSA-PSS.
+		 */
+		switch (me->id) {
+		case GNUTLS_DIG_SHA256:
+			sign_func = rsa_pss_sha256_sign_digest_tr;
+			break;
+		case GNUTLS_DIG_SHA384:
+			sign_func = rsa_pss_sha384_sign_digest_tr;
+			break;
+		case GNUTLS_DIG_SHA512:
+			sign_func = rsa_pss_sha512_sign_digest_tr;
+			break;
+		default:
+			ret = gnutls_assert_val(
+				GNUTLS_E_UNSUPPORTED_SIGNATURE_ALGORITHM);
+			goto cleanup;
+		}
+
+		if (unlikely(hash_len + sign_params->salt_size + 2 >
+			     pub.size)) {
+			ret = gnutls_assert_val(
+				GNUTLS_E_PK_INVALID_PUBKEY_PARAMS);
+			goto cleanup;
+		}
 
 		/* According to FIPS 186-5 5.4, the salt length must be
 		 * in the range between 0 and the hash length inclusive.
 		 */
-		if (sign_params->salt_size > _gnutls_mac_get_algo_len(me)) {
+		if (sign_params->salt_size > hash_len) {
 			not_approved = true;
 		}
+
+		hash = prepare_hash(me, sign_params, vdata, &hash_len,
+				    hash_buf);
+		if (hash == NULL) {
+			ret = gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
+			goto cleanup;
+		}
+
+		_gnutls_audit_data("pk::bits", CRAU_WORD, bits, "pk::hash",
+				   CRAU_STRING, _gnutls_mac_get_name(me), NULL);
 
 		if (_gnutls_get_lib_state() == LIB_STATE_SELFTEST)
 			random_func = rnd_nonce_func_fallback;
 		else
 			random_func = rnd_nonce_func;
-		ret = _rsa_pss_sign_digest_tr(sign_params->rsa_pss_dig, &pub,
-					      &priv, NULL, random_func,
-					      sign_params->salt_size,
-					      vdata->data, s);
+
+		mpz_init(s);
+
+		ret = _rsa_pss_sign_digest_tr(sign_func, &pub, &priv, NULL,
+					      random_func,
+					      sign_params->salt_size, hash, s);
 		if (ret < 0) {
 			gnutls_assert();
 			ret = GNUTLS_E_PK_SIGN_FAILED;
@@ -2338,6 +2400,13 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_MLDSA44:
 	case GNUTLS_PK_MLDSA65:
 	case GNUTLS_PK_MLDSA87:
+		/* This implementation doesn't support HashML-DSA */
+		if (unlikely(sign_params->flags & GNUTLS_PK_FLAG_PREHASHED)) {
+			ret = gnutls_assert_val(
+				GNUTLS_E_UNSUPPORTED_SIGNATURE_ALGORITHM);
+			goto cleanup;
+		}
+
 		not_approved = true;
 		ret = ml_dsa_sign(algo, signature, vdata, &pk_params->raw_priv);
 		if (ret < 0)
@@ -2366,38 +2435,14 @@ cleanup:
 	return ret;
 }
 
-static int _rsa_pss_verify_digest(gnutls_digest_algorithm_t dig,
+typedef int rsa_pss_verify_func(const struct rsa_public_key *, size_t,
+				const uint8_t *, const mpz_t);
+
+static int _rsa_pss_verify_digest(rsa_pss_verify_func *verify_func,
 				  const struct rsa_public_key *pub,
 				  size_t salt_size, const uint8_t *digest,
 				  size_t digest_size, const mpz_t s)
 {
-	int (*verify_func)(const struct rsa_public_key *, size_t,
-			   const uint8_t *, const mpz_t);
-	size_t hash_size;
-
-	switch (dig) {
-	case GNUTLS_DIG_SHA256:
-		verify_func = rsa_pss_sha256_verify_digest;
-		hash_size = 32;
-		break;
-	case GNUTLS_DIG_SHA384:
-		verify_func = rsa_pss_sha384_verify_digest;
-		hash_size = 48;
-		break;
-	case GNUTLS_DIG_SHA512:
-		verify_func = rsa_pss_sha512_verify_digest;
-		hash_size = 64;
-		break;
-	default:
-		gnutls_assert();
-		return 0;
-	}
-
-	if (digest_size != hash_size)
-		return gnutls_assert_val(0);
-
-	CHECK_INVALID_RSA_PSS_PARAMS(hash_size, salt_size, pub->size, 0);
-
 	return verify_func(pub, salt_size, digest, s);
 }
 
@@ -2431,7 +2476,10 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 				  const gnutls_x509_spki_st *sign_params)
 {
 	int ret;
+	uint8_t hash_buf[MAX_HASH_SIZE];
+	const uint8_t *hash;
 	unsigned int hash_len;
+	const mac_entry_st *me;
 	bigint_t tmp[2] = { NULL, NULL };
 	bool not_approved = false;
 
@@ -2451,6 +2499,13 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_EDDSA_ED25519: /* we do EdDSA */
 	case GNUTLS_PK_EDDSA_ED448: {
 		const gnutls_ecc_curve_entry_st *e;
+
+		/* This implementation only supports PureEdDSA */
+		if (unlikely(sign_params->flags & GNUTLS_PK_FLAG_PREHASHED)) {
+			ret = gnutls_assert_val(
+				GNUTLS_E_UNSUPPORTED_SIGNATURE_ALGORITHM);
+			goto cleanup;
+		}
 
 		if (unlikely(get_eddsa_curve(algo) != pk_params->curve)) {
 			ret = gnutls_assert_val(GNUTLS_E_ECC_UNSUPPORTED_CURVE);
@@ -2484,7 +2539,6 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 		struct ecc_point pub;
 		struct dsa_signature sig;
 		const struct ecc_curve *curve;
-		const mac_entry_st *me;
 
 		/* GOSTDSA is not approved */
 		not_approved = true;
@@ -2502,8 +2556,12 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 		/* This call will return a valid MAC entry and
 		 * getters will check that is not null anyway. */
 		me = hash_to_entry(_gnutls_gost_digest(pk_params->algo));
-		if (_gnutls_mac_get_algo_len(me) != vdata->size) {
-			ret = gnutls_assert_val(GNUTLS_E_PK_SIG_VERIFY_FAILED);
+		hash_len = _gnutls_mac_get_algo_len(me);
+
+		hash = prepare_hash(me, sign_params, vdata, &hash_len,
+				    hash_buf);
+		if (hash == NULL) {
+			ret = gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 			goto cleanup;
 		}
 
@@ -2522,7 +2580,7 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 		memcpy(sig.r, tmp[0], SIZEOF_MPZT);
 		memcpy(sig.s, tmp[1], SIZEOF_MPZT);
 
-		ret = gostdsa_verify(&pub, vdata->size, vdata->data, &sig);
+		ret = gostdsa_verify(&pub, hash_len, hash, &sig);
 		if (ret == 0) {
 			gnutls_assert();
 			ret = GNUTLS_E_PK_SIG_VERIFY_FAILED;
@@ -2539,7 +2597,6 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 		struct dsa_signature sig;
 		int curve_id = pk_params->curve;
 		const struct ecc_curve *curve;
-		const mac_entry_st *me;
 
 		curve = get_supported_nist_curve(curve_id);
 		if (curve == NULL) {
@@ -2549,6 +2606,16 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 
 		/* P-192 is not supported in FIPS 140-3 */
 		if (curve_id == GNUTLS_ECC_CURVE_SECP192R1) {
+			not_approved = true;
+		}
+
+		switch (DIG_TO_MAC(sign_params->dsa_dig)) {
+		case GNUTLS_MAC_SHA256:
+		case GNUTLS_MAC_SHA384:
+		case GNUTLS_MAC_SHA512:
+		case GNUTLS_MAC_SHA224:
+			break;
+		default:
 			not_approved = true;
 		}
 
@@ -2568,28 +2635,21 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 		memcpy(sig.s, tmp[1], SIZEOF_MPZT);
 
 		(void)_gnutls_dsa_q_to_hash(pk_params, &hash_len);
-
-		if (hash_len > vdata->size)
-			hash_len = vdata->size;
-
-		switch (DIG_TO_MAC(sign_params->dsa_dig)) {
-		case GNUTLS_MAC_SHA256:
-		case GNUTLS_MAC_SHA384:
-		case GNUTLS_MAC_SHA512:
-		case GNUTLS_MAC_SHA224:
-			break;
-		default:
-			not_approved = true;
-		}
-
 		me = hash_to_entry(sign_params->dsa_dig);
+
+		hash = prepare_hash(me, sign_params, vdata, &hash_len,
+				    hash_buf);
+		if (hash == NULL) {
+			ret = gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
+			goto cleanup;
+		}
 
 		_gnutls_audit_data("pk::curve", CRAU_STRING,
 				   gnutls_ecc_curve_get_name(curve_id),
 				   "pk::hash", CRAU_STRING,
 				   _gnutls_mac_get_name(me), NULL);
 
-		ret = ecdsa_verify(&pub, hash_len, vdata->data, &sig);
+		ret = ecdsa_verify(&pub, hash_len, hash, &sig);
 		if (ret == 0) {
 			gnutls_assert();
 			ret = GNUTLS_E_PK_SIG_VERIFY_FAILED;
@@ -2622,15 +2682,27 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 		memcpy(sig.r, tmp[0], SIZEOF_MPZT);
 		memcpy(sig.s, tmp[1], SIZEOF_MPZT);
 
+		me = hash_to_entry(sign_params->dsa_dig);
 		_gnutls_dsa_q_to_hash(pk_params, &hash_len);
 
-		if (hash_len > vdata->size)
-			hash_len = vdata->size;
+		if (sign_params->flags & GNUTLS_PK_FLAG_PREHASHED) {
+			if (hash_len > vdata->size)
+				hash_len = vdata->size;
+			hash = vdata->data;
+		} else {
+			ret = _gnutls_hash_fast(MAC_TO_DIG(me->id), vdata->data,
+						vdata->size, hash_buf);
+			if (ret < 0) {
+				gnutls_assert();
+				goto cleanup;
+			}
+			hash = hash_buf;
+		}
 
 		bits = mpz_sizeinbase(pub.p, 2);
 		_gnutls_audit_data("pk::bits", CRAU_WORD, bits, NULL);
 
-		ret = dsa_verify(&pub, TOMPZ(y), hash_len, vdata->data, &sig);
+		ret = dsa_verify(&pub, TOMPZ(y), hash_len, hash, &sig);
 		if (ret == 0) {
 			gnutls_assert();
 			ret = GNUTLS_E_PK_SIG_VERIFY_FAILED;
@@ -2644,6 +2716,14 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 		struct rsa_public_key pub;
 		gnutls_datum_t digest_info = { NULL, 0 };
 		size_t bits;
+
+		/* RSA with PKCS#1 v1.5 padding be prehashed */
+		if (unlikely(
+			    !(sign_params->flags & GNUTLS_PK_FLAG_PREHASHED))) {
+			ret = gnutls_assert_val(
+				GNUTLS_E_UNSUPPORTED_SIGNATURE_ALGORITHM);
+			goto cleanup;
+		}
 
 		ret = _rsa_params_to_pubkey(pk_params, &pub);
 		if (ret < 0) {
@@ -2690,8 +2770,20 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 			ret = _gnutls_set_datum(&digest_info, vdata->data,
 						vdata->size);
 		} else {
+			gnutls_datum_t digest;
+
+			me = hash_to_entry(sign_params->rsa_pkcs1_dig);
+			digest.size = _gnutls_mac_get_algo_len(me);
+			digest.data = (uint8_t *)prepare_hash(
+				me, sign_params, vdata, &digest.size, hash_buf);
+			if (digest.data == NULL) {
+				ret = gnutls_assert_val(
+					GNUTLS_E_INTERNAL_ERROR);
+				goto cleanup;
+			}
+
 			ret = gnutls_encode_ber_digest_info(
-				sign_params->rsa_pkcs1_dig, vdata,
+				sign_params->rsa_pkcs1_dig, &digest,
 				&digest_info);
 		}
 		if (ret < 0) {
@@ -2710,6 +2802,7 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 		break;
 	}
 	case GNUTLS_PK_RSA_PSS: {
+		rsa_pss_verify_func *verify_func;
 		struct rsa_public_key pub;
 		size_t bits;
 
@@ -2726,18 +2819,6 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 			goto cleanup;
 		}
 
-		bits = mpz_sizeinbase(pub.n, 2);
-
-		/* RSA modulus size should be 2048-bit or larger in FIPS
-		 * 140-3.  In addition to this, only SHA-2 are
-		 * allowed for SigVer, while Nettle only supports
-		 * SHA256, SHA384, and SHA512 for RSA-PSS (see
-		 * _rsa_pss_verify_digest in this file for the details).
-		 */
-		if (unlikely(bits < 2048)) {
-			not_approved = true;
-		}
-
 		if (signature->size != pub.size) {
 			ret = gnutls_assert_val(GNUTLS_E_PK_SIG_VERIFY_FAILED);
 			goto cleanup;
@@ -2750,14 +2831,78 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 			goto cleanup;
 		}
 
-		_gnutls_audit_data(
-			"pk::bits", CRAU_WORD, bits, "pk::hash", CRAU_STRING,
-			gnutls_digest_get_name(sign_params->rsa_pss_dig), NULL);
+		bits = mpz_sizeinbase(pub.n, 2);
 
-		ret = _rsa_pss_verify_digest(sign_params->rsa_pss_dig, &pub,
-					     sign_params->salt_size,
-					     vdata->data, vdata->size,
-					     TOMPZ(tmp[0]));
+		/* RSA modulus size should be 2048-bit or larger in
+		 * FIPS 140-3.
+		 */
+		if (unlikely(bits < 2048)) {
+			not_approved = true;
+		}
+
+		me = hash_to_entry(sign_params->rsa_pss_dig);
+		hash_len = _gnutls_mac_get_algo_len(me);
+
+		/* Only SHA-2 are allowed for SigVer, while Nettle
+		 * only supports SHA256, SHA384, and SHA512 for
+		 * RSA-PSS.
+		 */
+		switch (me->id) {
+		case GNUTLS_DIG_SHA256:
+			verify_func = rsa_pss_sha256_verify_digest;
+			break;
+		case GNUTLS_DIG_SHA384:
+			verify_func = rsa_pss_sha384_verify_digest;
+			break;
+		case GNUTLS_DIG_SHA512:
+			verify_func = rsa_pss_sha512_verify_digest;
+			break;
+		default:
+			ret = gnutls_assert_val(
+				GNUTLS_E_UNSUPPORTED_SIGNATURE_ALGORITHM);
+			goto cleanup;
+		}
+
+		if (unlikely(hash_len + sign_params->salt_size + 2 >
+			     pub.size)) {
+			ret = gnutls_assert_val(
+				GNUTLS_E_PK_INVALID_PUBKEY_PARAMS);
+			goto cleanup;
+		}
+
+		/* According to FIPS 186-5 5.4, the salt length must be
+		 * in the range between 0 and the hash length inclusive.
+		 */
+		if (sign_params->salt_size > hash_len) {
+			not_approved = true;
+		}
+
+		if (sign_params->flags & GNUTLS_PK_FLAG_PREHASHED) {
+			if (hash_len > vdata->size) {
+				gnutls_assert();
+				_gnutls_debug_log(
+					"Security level of algorithm requires hash %s(%d) or better (have: %d)\n",
+					_gnutls_mac_get_name(me), hash_len,
+					(int)vdata->size);
+				hash_len = vdata->size;
+			}
+			hash = vdata->data;
+		} else {
+			ret = _gnutls_hash_fast(MAC_TO_DIG(me->id), vdata->data,
+						vdata->size, hash_buf);
+			if (ret < 0) {
+				gnutls_assert();
+				goto cleanup;
+			}
+			hash = hash_buf;
+		}
+
+		_gnutls_audit_data("pk::bits", CRAU_WORD, bits, "pk::hash",
+				   CRAU_STRING, _gnutls_mac_get_name(me), NULL);
+
+		ret = _rsa_pss_verify_digest(verify_func, &pub,
+					     sign_params->salt_size, hash,
+					     hash_len, TOMPZ(tmp[0]));
 		if (ret == 0)
 			ret = gnutls_assert_val(GNUTLS_E_PK_SIG_VERIFY_FAILED);
 		else
@@ -2768,6 +2913,13 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 	case GNUTLS_PK_MLDSA44:
 	case GNUTLS_PK_MLDSA65:
 	case GNUTLS_PK_MLDSA87:
+		/* This implementation doesn't support HashML-DSA */
+		if (unlikely(sign_params->flags & GNUTLS_PK_FLAG_PREHASHED)) {
+			ret = gnutls_assert_val(
+				GNUTLS_E_UNSUPPORTED_SIGNATURE_ALGORITHM);
+			goto cleanup;
+		}
+
 		not_approved = true;
 		ret = ml_dsa_verify(algo, signature, vdata,
 				    &pk_params->raw_pub);

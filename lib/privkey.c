@@ -1329,6 +1329,8 @@ int privkey_sign_and_hash_data(gnutls_privkey_t signer,
 					     params);
 	}
 
+	params->flags |= GNUTLS_PK_FLAG_PREHASHED;
+
 	me = hash_to_entry(se->hash);
 	if (me == NULL)
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
@@ -1451,6 +1453,8 @@ static int privkey_sign_prehashed(gnutls_privkey_t signer,
 	if (unlikely(se == NULL))
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
+	params->flags |= GNUTLS_PK_FLAG_PREHASHED;
+
 	if (se->id == GNUTLS_SIGN_RSA_RAW) {
 		return privkey_sign_raw_data(signer, se, hash_data, signature,
 					     params);
@@ -1460,13 +1464,10 @@ static int privkey_sign_prehashed(gnutls_privkey_t signer,
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 	}
 
-	digest.data = gnutls_malloc(hash_data->size);
-	if (digest.data == NULL) {
-		gnutls_assert();
-		return GNUTLS_E_MEMORY_ERROR;
+	ret = _gnutls_set_datum(&digest, hash_data->data, hash_data->size);
+	if (ret < 0) {
+		return gnutls_assert_val(ret);
 	}
-	digest.size = hash_data->size;
-	memcpy(digest.data, hash_data->data, digest.size);
 
 	ret = privkey_sign_raw_data(signer, se, &digest, signature, params);
 	if (ret < 0) {

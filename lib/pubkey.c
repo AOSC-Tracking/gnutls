@@ -2266,6 +2266,7 @@ int gnutls_pubkey_verify_hash2(gnutls_pubkey_t key,
 			goto cleanup;
 		}
 		params.pk = GNUTLS_PK_RSA;
+		params.flags |= GNUTLS_PK_FLAG_PREHASHED;
 		/* we do not check for insecure algorithms with this flag */
 		ret = _gnutls_pk_verify(params.pk, hash, signature,
 					&key->params, &params);
@@ -2491,6 +2492,8 @@ static int _pkcs1_rsa_verify_sig(gnutls_pk_algorithm_t pk,
 	unsigned int digest_size;
 	gnutls_datum_t d;
 
+	sign_params->flags |= GNUTLS_PK_FLAG_PREHASHED;
+
 	if (unlikely(me == NULL))
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
@@ -2540,6 +2543,8 @@ static int dsa_verify_hashed_data(gnutls_pk_algorithm_t pk,
 	gnutls_datum_t digest;
 	unsigned int hash_len;
 
+	sign_params->flags |= GNUTLS_PK_FLAG_PREHASHED;
+
 	if (algo == NULL)
 		algo = _gnutls_dsa_q_to_hash(params, &hash_len);
 	else
@@ -2571,6 +2576,8 @@ static int dsa_verify_data(gnutls_pk_algorithm_t pk, const mac_entry_st *algo,
 	int ret;
 	uint8_t _digest[MAX_HASH_SIZE];
 	gnutls_datum_t digest;
+
+	sign_params->flags |= GNUTLS_PK_FLAG_PREHASHED;
 
 	if (algo == NULL)
 		algo = _gnutls_dsa_q_to_hash(params, NULL);
