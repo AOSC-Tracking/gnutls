@@ -2487,48 +2487,27 @@ static int _pkcs1_rsa_verify_sig(gnutls_pk_algorithm_t pk,
 				 gnutls_pk_params_st *params,
 				 gnutls_x509_spki_st *sign_params)
 {
-	int ret;
-	uint8_t md[MAX_HASH_SIZE], *cmp;
-	unsigned int digest_size;
-	gnutls_datum_t d;
-
-	sign_params->flags |= GNUTLS_PK_FLAG_PREHASHED;
-
 	if (unlikely(me == NULL))
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
-	digest_size = _gnutls_hash_get_algo_len(me);
 	if (prehash) {
-		if (prehash->data == NULL || prehash->size != digest_size)
+		sign_params->flags |= GNUTLS_PK_FLAG_PREHASHED;
+
+		if (prehash->data == NULL ||
+		    prehash->size != _gnutls_hash_get_algo_len(me))
 			return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
-		cmp = prehash->data;
+		return _gnutls_pk_verify(pk, prehash, signature, params,
+					 sign_params);
 	} else {
 		if (!text) {
 			gnutls_assert();
 			return GNUTLS_E_INVALID_REQUEST;
 		}
 
-		ret = _gnutls_hash_fast((gnutls_digest_algorithm_t)me->id,
-					text->data, text->size, md);
-		if (ret < 0) {
-			gnutls_assert();
-			return ret;
-		}
-
-		cmp = md;
+		return _gnutls_pk_verify(pk, text, signature, params,
+					 sign_params);
 	}
-
-	d.data = cmp;
-	d.size = digest_size;
-
-	if (pk == GNUTLS_PK_RSA) {
-		ret = _gnutls_pk_verify(pk, &d, signature, params, sign_params);
-	} else {
-		ret = _gnutls_pk_verify(pk, &d, signature, params, sign_params);
-	}
-
-	return ret;
 }
 
 /* Hashes input data and verifies a signature.
@@ -2573,24 +2552,10 @@ static int dsa_verify_data(gnutls_pk_algorithm_t pk, const mac_entry_st *algo,
 			   gnutls_pk_params_st *params,
 			   gnutls_x509_spki_st *sign_params)
 {
-	int ret;
-	uint8_t _digest[MAX_HASH_SIZE];
-	gnutls_datum_t digest;
-
-	sign_params->flags |= GNUTLS_PK_FLAG_PREHASHED;
-
 	if (algo == NULL)
 		algo = _gnutls_dsa_q_to_hash(params, NULL);
 
-	ret = _gnutls_hash_fast((gnutls_digest_algorithm_t)algo->id, data->data,
-				data->size, _digest);
-	if (ret < 0)
-		return gnutls_assert_val(ret);
-
-	digest.data = _digest;
-	digest.size = _gnutls_hash_get_algo_len(algo);
-
-	return _gnutls_pk_verify(pk, &digest, signature, params, sign_params);
+	return _gnutls_pk_verify(pk, data, signature, params, sign_params);
 }
 
 /* Verifies the signature data, and returns GNUTLS_E_PK_SIG_VERIFY_FAILED if 

@@ -2539,7 +2539,7 @@ int gnutls_x509_crq_privkey_sign(gnutls_x509_crq_t crq, gnutls_privkey_t key,
 
 	FIX_SIGN_PARAMS(params, flags, dig);
 
-	result = privkey_sign_and_hash_data(key, se, &tbs, &signature, &params);
+	result = privkey_sign_raw_data(key, se, &tbs, &signature, &params);
 	gnutls_free(tbs.data);
 
 	if (result < 0) {

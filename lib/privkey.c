@@ -1181,9 +1181,9 @@ int gnutls_privkey_sign_data(gnutls_privkey_t signer,
 
 	FIX_SIGN_PARAMS(params, flags, hash);
 
-	return privkey_sign_and_hash_data(
-		signer, _gnutls_pk_to_sign_entry(params.pk, hash), data,
-		signature, &params);
+	return privkey_sign_raw_data(signer,
+				     _gnutls_pk_to_sign_entry(params.pk, hash),
+				     data, signature, &params);
 }
 
 /**
@@ -1235,7 +1235,7 @@ int gnutls_privkey_sign_data2(gnutls_privkey_t signer,
 
 	FIX_SIGN_PARAMS(params, flags, se->hash);
 
-	return privkey_sign_and_hash_data(signer, se, data, signature, &params);
+	return privkey_sign_raw_data(signer, se, data, signature, &params);
 }
 
 /**
@@ -1307,51 +1307,6 @@ cleanup:
 	} else {
 		_gnutls_switch_fips_state(GNUTLS_FIPS140_OP_NOT_APPROVED);
 	}
-	return ret;
-}
-
-int privkey_sign_and_hash_data(gnutls_privkey_t signer,
-			       const gnutls_sign_entry_st *se,
-			       const gnutls_datum_t *data,
-			       gnutls_datum_t *signature,
-			       gnutls_x509_spki_st *params)
-{
-	int ret = 0;
-	gnutls_datum_t digest;
-	const mac_entry_st *me;
-	uint8_t buffer[MAX_HASH_SIZE];
-
-	if (unlikely(se == NULL))
-		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
-
-	if (se->no_prehashed) {
-		return privkey_sign_raw_data(signer, se, data, signature,
-					     params);
-	}
-
-	params->flags |= GNUTLS_PK_FLAG_PREHASHED;
-
-	me = hash_to_entry(se->hash);
-	if (me == NULL)
-		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
-
-	ret = _gnutls_hash_fast(MAC_TO_DIG(me->id), data->data, data->size,
-				buffer);
-	if (ret < 0)
-		return gnutls_assert_val(ret);
-
-	ret = _gnutls_set_datum(&digest, buffer, _gnutls_mac_get_algo_len(me));
-	if (ret < 0)
-		return gnutls_assert_val(ret);
-
-	ret = privkey_sign_raw_data(signer, se, &digest, signature, params);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
-
-cleanup:
-	_gnutls_free_datum(&digest);
 	return ret;
 }
 

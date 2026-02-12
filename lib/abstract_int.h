@@ -91,11 +91,6 @@ unsigned _gnutls_privkey_compatible_with_sig(gnutls_privkey_t key,
 
 void _gnutls_privkey_cleanup(gnutls_privkey_t key);
 
-int privkey_sign_and_hash_data(gnutls_privkey_t signer,
-			       const gnutls_sign_entry_st *se,
-			       const gnutls_datum_t *data,
-			       gnutls_datum_t *signature,
-			       gnutls_x509_spki_st *params);
 int privkey_sign_raw_data(gnutls_privkey_t key, const gnutls_sign_entry_st *se,
 			  const gnutls_datum_t *data, gnutls_datum_t *signature,
 			  gnutls_x509_spki_st *params);

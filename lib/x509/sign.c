@@ -182,8 +182,8 @@ int _gnutls_x509_pkix_sign(asn1_node src, const char *src_name,
 		result = privkey_sign_raw_data(issuer_key, se, &tbs, &signature,
 					       &params);
 	} else {
-		result = privkey_sign_and_hash_data(issuer_key, se, &tbs,
-						    &signature, &params);
+		result = privkey_sign_raw_data(issuer_key, se, &tbs, &signature,
+					       &params);
 	}
 	gnutls_free(tbs.data);
 
