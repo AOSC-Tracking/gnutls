@@ -1324,7 +1324,7 @@ int privkey_sign_and_hash_data(gnutls_privkey_t signer,
 	if (unlikely(se == NULL))
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
-	if (_gnutls_pk_is_not_prehashed(se->pk)) {
+	if (se->no_prehashed) {
 		return privkey_sign_raw_data(signer, se, data, signature,
 					     params);
 	}
@@ -1456,7 +1456,7 @@ static int privkey_sign_prehashed(gnutls_privkey_t signer,
 					     params);
 	}
 
-	if (_gnutls_pk_is_not_prehashed(signer->pk_algorithm)) {
+	if (se->no_prehashed) {
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 	}
 
@@ -1525,7 +1525,7 @@ int privkey_sign_raw_data(gnutls_privkey_t key, const gnutls_sign_entry_st *se,
 			     key->key.ext.sign_func == NULL))
 			return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
-		if (_gnutls_pk_is_not_prehashed(se->pk)) {
+		if (se->no_prehashed) {
 			if (!key->key.ext.sign_data_func)
 				return gnutls_assert_val(
 					GNUTLS_E_INVALID_REQUEST);

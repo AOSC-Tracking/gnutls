@@ -124,7 +124,8 @@ static SYSTEM_CONFIG_OR_CONST gnutls_sign_entry_st sign_algorithms[] = {
 	  .pk = GNUTLS_PK_EDDSA_ED25519,
 	  .hash = GNUTLS_DIG_SHA512,
 	  .flags = GNUTLS_SIGN_FLAG_TLS13_OK,
-	  .aid = { { 8, 7 }, SIG_SEM_DEFAULT } },
+	  .aid = { { 8, 7 }, SIG_SEM_DEFAULT },
+	  .no_prehashed = 1 },
 
 	/* Ed448: The hash algorithm here is set to be SHAKE256, although that is
 	 * an internal detail of Ed448; we set it, because CMS/PKCS#7 requires
@@ -136,7 +137,8 @@ static SYSTEM_CONFIG_OR_CONST gnutls_sign_entry_st sign_algorithms[] = {
 	  .hash = GNUTLS_DIG_SHAKE_256,
 	  .flags = GNUTLS_SIGN_FLAG_TLS13_OK,
 	  .aid = { { 8, 8 }, SIG_SEM_DEFAULT },
-	  .hash_output_size = 114 },
+	  .hash_output_size = 114,
+	  .no_prehashed = 1 },
 
 	/* ECDSA */
 	/* The following three signature algorithms
@@ -409,7 +411,8 @@ static SYSTEM_CONFIG_OR_CONST gnutls_sign_entry_st sign_algorithms[] = {
 	  .hash = GNUTLS_DIG_SHAKE_256,
 	  .hash_output_size = 128,
 	  .aid = { { 9, 4 }, SIG_SEM_TLS13 },
-	  .flags = GNUTLS_SIGN_FLAG_TLS13_OK },
+	  .flags = GNUTLS_SIGN_FLAG_TLS13_OK,
+	  .no_prehashed = 1 },
 	{ .name = "ML-DSA-65",
 	  .oid = MLDSA65_OID,
 	  .id = GNUTLS_SIGN_MLDSA65,
@@ -417,7 +420,8 @@ static SYSTEM_CONFIG_OR_CONST gnutls_sign_entry_st sign_algorithms[] = {
 	  .hash = GNUTLS_DIG_SHAKE_256,
 	  .hash_output_size = 192,
 	  .aid = { { 9, 5 }, SIG_SEM_TLS13 },
-	  .flags = GNUTLS_SIGN_FLAG_TLS13_OK },
+	  .flags = GNUTLS_SIGN_FLAG_TLS13_OK,
+	  .no_prehashed = 1 },
 	{ .name = "ML-DSA-87",
 	  .oid = MLDSA87_OID,
 	  .id = GNUTLS_SIGN_MLDSA87,
@@ -425,7 +429,8 @@ static SYSTEM_CONFIG_OR_CONST gnutls_sign_entry_st sign_algorithms[] = {
 	  .hash = GNUTLS_DIG_SHAKE_256,
 	  .hash_output_size = 256,
 	  .aid = { { 9, 6 }, SIG_SEM_TLS13 },
-	  .flags = GNUTLS_SIGN_FLAG_TLS13_OK },
+	  .flags = GNUTLS_SIGN_FLAG_TLS13_OK,
+	  .no_prehashed = 1 },
 	{ .name = 0,
 	  .oid = 0,
 	  .id = 0,

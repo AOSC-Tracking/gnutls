@@ -178,7 +178,7 @@ int _gnutls_x509_pkix_sign(asn1_node src, const char *src_name,
 
 	FIX_SIGN_PARAMS(params, flags, dig);
 
-	if (_gnutls_pk_is_not_prehashed(params.pk)) {
+	if (se->no_prehashed) {
 		result = privkey_sign_raw_data(issuer_key, se, &tbs, &signature,
 					       &params);
 	} else {

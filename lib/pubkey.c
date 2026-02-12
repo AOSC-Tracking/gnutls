@@ -2196,7 +2196,7 @@ int gnutls_pubkey_verify_data2(gnutls_pubkey_t pubkey,
 		return gnutls_assert_val(ret);
 
 	me = hash_to_entry(se->hash);
-	if (me == NULL && !_gnutls_pk_is_not_prehashed(se->pk))
+	if (me == NULL && !se->no_prehashed)
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
 	ret = _gnutls_x509_spki_copy(&params, &pubkey->params.spki);
@@ -2255,10 +2255,6 @@ int gnutls_pubkey_verify_hash2(gnutls_pubkey_t key,
 		return GNUTLS_E_INVALID_REQUEST;
 	}
 
-	if (_gnutls_pk_is_not_prehashed(key->params.algo)) {
-		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
-	}
-
 	ret = _gnutls_x509_spki_copy(&params, &key->params.spki);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
@@ -2285,6 +2281,12 @@ int gnutls_pubkey_verify_hash2(gnutls_pubkey_t key,
 			goto cleanup;
 		}
 
+		if (se->no_prehashed) {
+			gnutls_assert();
+			ret = GNUTLS_E_INVALID_REQUEST;
+			goto cleanup;
+		}
+
 		ret = pubkey_supports_sig(key, se);
 		if (ret < 0) {
 			gnutls_assert();
@@ -2294,7 +2296,7 @@ int gnutls_pubkey_verify_hash2(gnutls_pubkey_t key,
 		params.pk = se->pk;
 
 		me = hash_to_entry(se->hash);
-		if (me == NULL && !_gnutls_pk_is_not_prehashed(se->pk)) {
+		if (me == NULL) {
 			gnutls_assert();
 			ret = GNUTLS_E_INVALID_REQUEST;
 			goto cleanup;
