@@ -1138,33 +1138,6 @@ int _gnutls_params_get_gost_raw(const gnutls_pk_params_st *params,
 	return 0;
 }
 
-int pk_hash_data(gnutls_pk_algorithm_t pk, const mac_entry_st *hash,
-		 gnutls_pk_params_st *params, const gnutls_datum_t *data,
-		 gnutls_datum_t *digest)
-{
-	int ret;
-
-	digest->size = _gnutls_hash_get_algo_len(hash);
-	digest->data = gnutls_malloc(digest->size);
-	if (digest->data == NULL) {
-		gnutls_assert();
-		return GNUTLS_E_MEMORY_ERROR;
-	}
-
-	ret = _gnutls_hash_fast((gnutls_digest_algorithm_t)hash->id, data->data,
-				data->size, digest->data);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
-
-	return 0;
-
-cleanup:
-	gnutls_free(digest->data);
-	return ret;
-}
-
 /* 
  * This function will do RSA PKCS #1 1.5 encoding
  * on the given digest. The given digest must be allocated

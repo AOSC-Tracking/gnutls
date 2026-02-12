@@ -1316,9 +1316,10 @@ int privkey_sign_and_hash_data(gnutls_privkey_t signer,
 			       gnutls_datum_t *signature,
 			       gnutls_x509_spki_st *params)
 {
-	int ret;
+	int ret = 0;
 	gnutls_datum_t digest;
 	const mac_entry_st *me;
+	uint8_t buffer[MAX_HASH_SIZE];
 
 	if (unlikely(se == NULL))
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
@@ -1332,11 +1333,14 @@ int privkey_sign_and_hash_data(gnutls_privkey_t signer,
 	if (me == NULL)
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
-	ret = pk_hash_data(se->pk, me, NULL, data, &digest);
-	if (ret < 0) {
-		gnutls_assert();
-		return ret;
-	}
+	ret = _gnutls_hash_fast(MAC_TO_DIG(me->id), data->data, data->size,
+				buffer);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	ret = _gnutls_set_datum(&digest, buffer, _gnutls_mac_get_algo_len(me));
+	if (ret < 0)
+		return gnutls_assert_val(ret);
 
 	ret = pk_prepare_hash(se->pk, me, &digest);
 	if (ret < 0) {
@@ -1345,14 +1349,10 @@ int privkey_sign_and_hash_data(gnutls_privkey_t signer,
 	}
 
 	ret = privkey_sign_raw_data(signer, se, &digest, signature, params);
-	_gnutls_free_datum(&digest);
-
 	if (ret < 0) {
 		gnutls_assert();
-		return ret;
+		goto cleanup;
 	}
-
-	return 0;
 
 cleanup:
 	_gnutls_free_datum(&digest);

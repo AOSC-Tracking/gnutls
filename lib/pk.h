@@ -133,9 +133,6 @@ int _gnutls_params_get_gost_raw(const gnutls_pk_params_st *params,
 
 int pk_prepare_hash(gnutls_pk_algorithm_t pk, const mac_entry_st *hash,
 		    gnutls_datum_t *output);
-int pk_hash_data(gnutls_pk_algorithm_t pk, const mac_entry_st *hash,
-		 gnutls_pk_params_st *params, const gnutls_datum_t *data,
-		 gnutls_datum_t *digest);
 
 int _gnutls_find_rsa_pss_salt_size(unsigned bits, const mac_entry_st *me,
 				   unsigned salt_size);
