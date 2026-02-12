@@ -182,6 +182,9 @@ typedef struct gnutls_x509_spki_st {
 	 * for signatures (i.e., RSA-PSS) */
 	gnutls_pk_algorithm_t pk;
 
+	/* the digest used by RSA PKCS#1 v1.5 padding */
+	gnutls_digest_algorithm_t rsa_pkcs1_dig;
+
 	/* the digest used by RSA-PSS */
 	gnutls_digest_algorithm_t rsa_pss_dig;
 
@@ -262,6 +265,9 @@ typedef enum {
 		if ((params).pk == GNUTLS_PK_DSA ||                    \
 		    (params).pk == GNUTLS_PK_ECDSA) {                  \
 			(params).dsa_dig = (dig);                      \
+		}                                                      \
+		if ((params).pk == GNUTLS_PK_RSA) {                    \
+			(params).rsa_pkcs1_dig = (dig);                \
 		}                                                      \
 	} while (0)
 

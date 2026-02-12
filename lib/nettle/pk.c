@@ -2191,6 +2191,7 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 		struct rsa_private_key priv;
 		struct rsa_public_key pub;
 		nettle_random_func *random_func;
+		gnutls_datum_t digest_info = { NULL, 0 };
 		mpz_t s;
 		size_t bits;
 
@@ -2205,8 +2206,7 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 		bits = mpz_sizeinbase(pub.n, 2);
 
 		/* RSA modulus size should be 2048-bit or larger in FIPS
-		 * 140-3.  In addition to this, only SHA-2 is allowed
-		 * for SigGen; it is checked in pk_prepare_hash lib/pk.c
+		 * 140-3.
 		 */
 		if (unlikely(bits < 2048)) {
 			not_approved = true;
@@ -2220,8 +2220,35 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 			random_func = rnd_nonce_func_fallback;
 		else
 			random_func = rnd_nonce_func;
+
+		/* Only SHA-2 is allowed in FIPS 140-3 */
+		switch (sign_params->rsa_pkcs1_dig) {
+		case GNUTLS_DIG_SHA256:
+		case GNUTLS_DIG_SHA384:
+		case GNUTLS_DIG_SHA512:
+		case GNUTLS_DIG_SHA224:
+			break;
+		default:
+			not_approved = true;
+			break;
+		}
+
+		/* This is the case with GNUTLS_SIGN_RSA_RAW */
+		if (sign_params->rsa_pkcs1_dig == GNUTLS_DIG_UNKNOWN) {
+			ret = _gnutls_set_datum(&digest_info, vdata->data,
+						vdata->size);
+		} else {
+			ret = gnutls_encode_ber_digest_info(
+				sign_params->rsa_pkcs1_dig, vdata,
+				&digest_info);
+		}
+		if (ret < 0) {
+			gnutls_assert();
+			goto rsa_fail;
+		}
+
 		ret = rsa_pkcs1_sign_tr(&pub, &priv, NULL, random_func,
-					vdata->size, vdata->data, s);
+					digest_info.size, digest_info.data, s);
 		if (ret == 0 || HAVE_LIB_ERROR()) {
 			gnutls_assert();
 			ret = GNUTLS_E_PK_SIGN_FAILED;
@@ -2231,6 +2258,7 @@ static int _wrap_nettle_pk_sign(gnutls_pk_algorithm_t algo,
 		ret = _gnutls_mpi_dprint_size(s, signature, pub.size);
 
 	rsa_fail:
+		_gnutls_free_datum(&digest_info);
 		mpz_clear(s);
 
 		if (ret < 0) {
@@ -2614,6 +2642,7 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 #endif
 	case GNUTLS_PK_RSA: {
 		struct rsa_public_key pub;
+		gnutls_datum_t digest_info = { NULL, 0 };
 		size_t bits;
 
 		ret = _rsa_params_to_pubkey(pk_params, &pub);
@@ -2627,9 +2656,6 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 		_gnutls_audit_data("pk::bits", CRAU_WORD, bits, NULL);
 
 		/* In FIPS 140-3, RSA key size should be larger than 2048-bit.
-		 * In addition to this, only SHA-2 is allowed
-		 * for SigVer; it is checked in _pkcs1_rsa_verify_sig in
-		 * lib/pubkey.c.
 		 */
 		if (unlikely(bits < 2048)) {
 			not_approved = true;
@@ -2647,13 +2673,40 @@ static int _wrap_nettle_pk_verify(gnutls_pk_algorithm_t algo,
 			goto cleanup;
 		}
 
-		ret = rsa_pkcs1_verify(&pub, vdata->size, vdata->data,
+		/* Only SHA-2 is allowed in FIPS 140-3 */
+		switch (sign_params->rsa_pkcs1_dig) {
+		case GNUTLS_DIG_SHA256:
+		case GNUTLS_DIG_SHA384:
+		case GNUTLS_DIG_SHA512:
+		case GNUTLS_DIG_SHA224:
+			break;
+		default:
+			not_approved = true;
+			break;
+		}
+
+		/* This is the case with GNUTLS_SIGN_RSA_RAW */
+		if (sign_params->rsa_pkcs1_dig == GNUTLS_DIG_UNKNOWN) {
+			ret = _gnutls_set_datum(&digest_info, vdata->data,
+						vdata->size);
+		} else {
+			ret = gnutls_encode_ber_digest_info(
+				sign_params->rsa_pkcs1_dig, vdata,
+				&digest_info);
+		}
+		if (ret < 0) {
+			gnutls_assert();
+			goto cleanup;
+		}
+
+		ret = rsa_pkcs1_verify(&pub, digest_info.size, digest_info.data,
 				       TOMPZ(tmp[0]));
 		if (ret == 0)
 			ret = gnutls_assert_val(GNUTLS_E_PK_SIG_VERIFY_FAILED);
 		else
 			ret = 0;
 
+		_gnutls_free_datum(&digest_info);
 		break;
 	}
 	case GNUTLS_PK_RSA_PSS: {

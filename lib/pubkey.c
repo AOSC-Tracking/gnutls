@@ -2144,6 +2144,8 @@ static int fixup_spki_params(const gnutls_pk_params_st *key_params,
 	} else if (params->pk == GNUTLS_PK_DSA ||
 		   params->pk == GNUTLS_PK_ECDSA) {
 		params->dsa_dig = se->hash;
+	} else if (params->pk == GNUTLS_PK_RSA) {
+		params->rsa_pkcs1_dig = se->hash;
 	}
 
 	return 0;
@@ -2485,7 +2487,7 @@ static int _pkcs1_rsa_verify_sig(gnutls_pk_algorithm_t pk,
 	int ret;
 	uint8_t md[MAX_HASH_SIZE], *cmp;
 	unsigned int digest_size;
-	gnutls_datum_t d, di;
+	gnutls_datum_t d;
 
 	if (unlikely(me == NULL))
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
@@ -2516,26 +2518,7 @@ static int _pkcs1_rsa_verify_sig(gnutls_pk_algorithm_t pk,
 	d.size = digest_size;
 
 	if (pk == GNUTLS_PK_RSA) {
-		switch (me->id) {
-		case GNUTLS_MAC_SHA256:
-		case GNUTLS_MAC_SHA384:
-		case GNUTLS_MAC_SHA512:
-		case GNUTLS_MAC_SHA224:
-			break;
-		default:
-			_gnutls_switch_fips_state(
-				GNUTLS_FIPS140_OP_NOT_APPROVED);
-		}
-
-		/* decrypted is a BER encoded data of type DigestInfo
-		 */
-		ret = encode_ber_digest_info(me, &d, &di);
-		if (ret < 0)
-			return gnutls_assert_val(ret);
-
-		ret = _gnutls_pk_verify(pk, &di, signature, params,
-					sign_params);
-		_gnutls_free_datum(&di);
+		ret = _gnutls_pk_verify(pk, &d, signature, params, sign_params);
 	} else {
 		ret = _gnutls_pk_verify(pk, &d, signature, params, sign_params);
 	}

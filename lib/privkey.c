@@ -1342,12 +1342,6 @@ int privkey_sign_and_hash_data(gnutls_privkey_t signer,
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
-	ret = pk_prepare_hash(se->pk, me, &digest);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
-
 	ret = privkey_sign_raw_data(signer, se, &digest, signature, params);
 	if (ret < 0) {
 		gnutls_assert();
@@ -1423,6 +1417,7 @@ int gnutls_privkey_sign_hash(gnutls_privkey_t signer,
 		/* the corresponding signature algorithm is SIGN_RSA_RAW,
 		 * irrespective of hash algorithm. */
 		se = _gnutls_sign_to_entry(GNUTLS_SIGN_RSA_RAW);
+		hash_algo = GNUTLS_DIG_UNKNOWN;
 	} else {
 		se = _gnutls_pk_to_sign_entry(params.pk, hash_algo);
 	}
@@ -1472,12 +1467,6 @@ static int privkey_sign_prehashed(gnutls_privkey_t signer,
 	}
 	digest.size = hash_data->size;
 	memcpy(digest.data, hash_data->data, digest.size);
-
-	ret = pk_prepare_hash(se->pk, hash_to_entry(se->hash), &digest);
-	if (ret < 0) {
-		gnutls_assert();
-		goto cleanup;
-	}
 
 	ret = privkey_sign_raw_data(signer, se, &digest, signature, params);
 	if (ret < 0) {
