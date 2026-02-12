@@ -246,6 +246,7 @@ typedef struct {
  *   with mismatching salt length with digest length, as mandated in RFC 8446
  *   4.2.3.
  * @GNUTLS_PK_FLAG_EXPAND_KEYS_FROM_SEED: Expand keys from a seed.
+ * @GNUTLS_PK_FLAG_PREHASHED: The data to be signed is already hashed.
  *
  * Enumeration of public-key flag.
  */
@@ -254,7 +255,8 @@ typedef enum {
 	GNUTLS_PK_FLAG_PROVABLE = 1,
 	GNUTLS_PK_FLAG_REPRODUCIBLE = 2,
 	GNUTLS_PK_FLAG_RSA_PSS_FIXED_SALT_LENGTH = 4,
-	GNUTLS_PK_FLAG_EXPAND_KEYS_FROM_SEED = 8
+	GNUTLS_PK_FLAG_EXPAND_KEYS_FROM_SEED = 8,
+	GNUTLS_PK_FLAG_PREHASHED = 16
 } gnutls_pk_flag_t;
 
 #define FIX_SIGN_PARAMS(params, flags, dig)                            \
