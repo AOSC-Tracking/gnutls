@@ -451,6 +451,18 @@ bool _gnutls_session_is_cert_type_supported(gnutls_session_t session,
 	return GNUTLS_E_UNSUPPORTED_CERTIFICATE_TYPE;
 }
 
+void _gnutls_clear_key_shares(gnutls_session_t session)
+{
+	gnutls_pk_params_release(&session->key.kshare.ecdhx_params);
+	gnutls_pk_params_init(&session->key.kshare.ecdhx_params);
+	gnutls_pk_params_release(&session->key.kshare.ecdh_params);
+	gnutls_pk_params_init(&session->key.kshare.ecdh_params);
+	gnutls_pk_params_release(&session->key.kshare.dh_params);
+	gnutls_pk_params_init(&session->key.kshare.dh_params);
+	gnutls_pk_params_release(&session->key.kshare.kem_params);
+	gnutls_pk_params_init(&session->key.kshare.kem_params);
+}
+
 static void deinit_keys(gnutls_session_t session)
 {
 	const version_entry_st *vers = get_version(session);
