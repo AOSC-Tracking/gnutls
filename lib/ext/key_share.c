@@ -1010,15 +1010,15 @@ static int key_share_recv_params(gnutls_session_t session, const uint8_t *data,
 	return 0;
 }
 
-static inline bool pk_types_overlap_single(const gnutls_group_entry_st *a,
-					   const gnutls_group_entry_st *b)
+static inline bool pk_types_match_single(const gnutls_group_entry_st *a,
+					 const gnutls_group_entry_st *b)
 {
 	return a->pk == b->pk || (IS_ECDHX(a->pk) && IS_ECDHX(b->pk)) ||
 	       (IS_KEM(a->pk) && IS_KEM(b->pk));
 }
 
-static inline bool pk_types_overlap(const gnutls_group_entry_st *a,
-				    const gnutls_group_entry_st *b)
+static inline bool pk_types_match(const gnutls_group_entry_st *a,
+				  const gnutls_group_entry_st *b)
 {
 	const gnutls_group_entry_st *sa[MAX_HYBRID_GROUPS + 1] = {
 		NULL,
@@ -1027,6 +1027,7 @@ static inline bool pk_types_overlap(const gnutls_group_entry_st *a,
 		NULL,
 	};
 	int ret;
+	size_t i = 0, j = 0, overlap = 0;
 
 	ret = _gnutls_group_expand(a, sa);
 	if (ret < 0) {
@@ -1040,14 +1041,13 @@ static inline bool pk_types_overlap(const gnutls_group_entry_st *a,
 		return false;
 	}
 
-	for (size_t i = 0; sa[i]; i++) {
-		for (size_t j = 0; sb[j]; j++) {
-			if (pk_types_overlap_single(sa[i], sb[j]))
-				return true;
+	for (i = 0; sa[i]; i++) {
+		for (j = 0; sb[j]; j++) {
+			if (pk_types_match_single(sa[i], sb[j]))
+				overlap++;
 		}
 	}
-
-	return false;
+	return overlap && overlap == i && overlap == j;
 }
 
 /* returns data_size or a negative number on failure
@@ -1118,9 +1118,8 @@ static int key_share_send_params(gnutls_session_t session,
 						.entry[i];
 
 				for (j = 0; j < generated; j++) {
-					if (pk_types_overlap(
-						    group,
-						    selected_groups[j])) {
+					if (pk_types_match(group,
+							   selected_groups[j])) {
 						break;
 					}
 				}
