@@ -244,7 +244,8 @@ API_FILES=gnutls-api.texi socket-api.texi x509-api.texi pkcs12-api.texi \
 	dtls-api.texi crypto-api.texi ocsp-api.texi tpm-api.texi dane-api.texi \
 	pkcs7-api.texi
 
-MAINTAINERCLEANFILES += stamp_enums stamp_functions functions enums
+MAINTAINERCLEANFILES += stamp_enums stamp_functions stamp_error_codes \
+	functions enums
 
 gnutls_TEXINFOS += $(API_FILES)
 
@@ -455,8 +456,7 @@ enums.texi: $(HEADER_FILES)
 	mv -f $@-tmp $@
 
 gnutls_TEXINFOS += $(ENUMS) $(FUNCS) $(AUTOGENED_DOC)
-DISTCLEANFILES += $(ENUMS) stamp_enums stamp_error_codes stamp_functions \
-  errcodes printlist alert-printlist
+DISTCLEANFILES += $(ENUMS) errcodes printlist alert-printlist
 
 
 stamp_functions: $(API_FILES)
