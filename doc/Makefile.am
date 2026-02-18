@@ -20,7 +20,7 @@
 
 EXTRA_DIST = TODO certtool.cfg gnutls.html	\
 	doxygen/Doxyfile.in doxygen/Doxyfile.orig texinfo.css \
-	stamp_enums stamp_functions \
+	stamp_enums stamp_functions stamp_error_codes \
 	doc.mk
 
 IMAGES = \
