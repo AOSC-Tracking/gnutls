@@ -1228,7 +1228,7 @@ static int key_share_send_params(gnutls_session_t session,
 					break;
 			}
 
-			/* 1. ("dissect hybrids and uniquify standalones") */
+			/* 1+2. dissect hybrids, uniquify shares, generate */
 			for (i = 0; i < groups_selected; i++) {
 				ret = _gnutls_group_expand(selected_groups[i],
 							   expanded);
@@ -1246,19 +1246,16 @@ static int key_share_send_params(gnutls_session_t session,
 						continue;
 					unique_shares[unique_shares_selected++] =
 						expanded[j];
-				}
-			}
 
-			/* 2. generate */
-			for (k = 0; k < unique_shares_selected; k++) {
-				ret = client_generate_key_share_single(
-					session, unique_shares[k]);
-				/* hard to recover from GNUTLS_E_INT_RET_0 */
-				if (ret == GNUTLS_E_INT_RET_0)
-					return gnutls_assert_val(
-						GNUTLS_E_INTERNAL_ERROR);
-				if (ret < 0)
-					return gnutls_assert_val(ret);
+					ret = client_generate_key_share_single(
+						session, unique_shares[k]);
+					/* hard to recover from GNUTLS_E_INT_RET_0 */
+					if (ret == GNUTLS_E_INT_RET_0)
+						return gnutls_assert_val(
+							GNUTLS_E_INTERNAL_ERROR);
+					if (ret < 0)
+						return gnutls_assert_val(ret);
+				}
 			}
 
 			/* 3. append combined */
