@@ -66,6 +66,13 @@ static int client_generate_key_share_single(gnutls_session_t session,
 
 	switch (group->pk) {
 	case GNUTLS_PK_EC:
+		if (session->key.kshare.ecdh_params.algo == group->pk &&
+		    session->key.kshare.ecdh_params.curve == group->curve) {
+			_gnutls_debug_log("reusing key share for group %s\n",
+					  group->name);
+			return 0;
+		}
+
 		gnutls_pk_params_release(&session->key.kshare.ecdh_params);
 		gnutls_pk_params_init(&session->key.kshare.ecdh_params);
 
@@ -81,6 +88,13 @@ static int client_generate_key_share_single(gnutls_session_t session,
 
 	case GNUTLS_PK_ECDH_X25519:
 	case GNUTLS_PK_ECDH_X448:
+		if (session->key.kshare.ecdhx_params.algo == group->pk &&
+		    session->key.kshare.ecdhx_params.curve == group->curve) {
+			_gnutls_debug_log("reusing key share for group %s\n",
+					  group->name);
+			return 0;
+		}
+
 		gnutls_pk_params_release(&session->key.kshare.ecdhx_params);
 		gnutls_pk_params_init(&session->key.kshare.ecdhx_params);
 
@@ -95,6 +109,13 @@ static int client_generate_key_share_single(gnutls_session_t session,
 		break;
 
 	case GNUTLS_PK_DH:
+		if (session->key.kshare.dh_params.algo == group->pk &&
+		    session->key.kshare.dh_params.dh_group == group->id) {
+			_gnutls_debug_log("reusing key share for group %s\n",
+					  group->name);
+			return 0;
+		}
+
 		/* we need to initialize the group parameters first */
 		gnutls_pk_params_release(&session->key.kshare.dh_params);
 		gnutls_pk_params_init(&session->key.kshare.dh_params);
@@ -135,6 +156,12 @@ static int client_generate_key_share_single(gnutls_session_t session,
 	case GNUTLS_PK_MLKEM768:
 	case GNUTLS_PK_MLKEM1024:
 	case GNUTLS_PK_EXP_KYBER768:
+		if (session->key.kshare.kem_params.algo == group->pk) {
+			_gnutls_debug_log("reusing key share for group %s\n",
+					  group->name);
+			return 0;
+		}
+
 		gnutls_pk_params_release(&session->key.kshare.kem_params);
 		gnutls_pk_params_init(&session->key.kshare.kem_params);
 
