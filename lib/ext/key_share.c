@@ -59,11 +59,9 @@ const hello_ext_entry_st ext_mod_key_share = {
 	.cannot_be_overriden = 1
 };
 
-static int client_gen_key_share_single(gnutls_session_t session,
-				       const gnutls_group_entry_st *group,
-				       gnutls_buffer_st *extdata)
+static int client_generate_key_share_single(gnutls_session_t session,
+					    const gnutls_group_entry_st *group)
 {
-	gnutls_datum_t tmp = { NULL, 0 };
 	int ret;
 
 	switch (group->pk) {
@@ -74,15 +72,6 @@ static int client_gen_key_share_single(gnutls_session_t session,
 		ret = _gnutls_pk_generate_keys(group->pk, group->curve,
 					       &session->key.kshare.ecdh_params,
 					       1);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-
-		ret = _gnutls_ecc_ansi_x962_export(
-			group->curve,
-			session->key.kshare.ecdh_params.params[ECC_X],
-			session->key.kshare.ecdh_params.params[ECC_Y], &tmp);
 		if (ret < 0)
 			return gnutls_assert_val(ret);
 
@@ -98,10 +87,8 @@ static int client_gen_key_share_single(gnutls_session_t session,
 		ret = _gnutls_pk_generate_keys(
 			group->pk, group->curve,
 			&session->key.kshare.ecdhx_params, 1);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
+		if (ret < 0)
+			return gnutls_assert_val(ret);
 
 		session->key.kshare.ecdhx_params.algo = group->pk;
 		session->key.kshare.ecdhx_params.curve = group->curve;
@@ -115,29 +102,23 @@ static int client_gen_key_share_single(gnutls_session_t session,
 		ret = _gnutls_mpi_init_scan_nz(
 			&session->key.kshare.dh_params.params[DH_G],
 			group->generator->data, group->generator->size);
-		if (ret < 0) {
-			ret = gnutls_assert_val(
+		if (ret < 0)
+			return gnutls_assert_val(
 				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
-			goto cleanup;
-		}
 
 		ret = _gnutls_mpi_init_scan_nz(
 			&session->key.kshare.dh_params.params[DH_P],
 			group->prime->data, group->prime->size);
-		if (ret < 0) {
-			ret = gnutls_assert_val(
+		if (ret < 0)
+			return gnutls_assert_val(
 				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
-			goto cleanup;
-		}
 
 		ret = _gnutls_mpi_init_scan_nz(
 			&session->key.kshare.dh_params.params[DH_Q],
 			group->q->data, group->q->size);
-		if (ret < 0) {
-			ret = gnutls_assert_val(
+		if (ret < 0)
+			return gnutls_assert_val(
 				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
-			goto cleanup;
-		}
 
 		session->key.kshare.dh_params.algo = group->pk;
 		session->key.kshare.dh_params.dh_group =
@@ -147,10 +128,8 @@ static int client_gen_key_share_single(gnutls_session_t session,
 
 		ret = _gnutls_pk_generate_keys(
 			group->pk, 0, &session->key.kshare.dh_params, 1);
-		if (ret < 0) {
-			ret = gnutls_assert_val(ret);
-			goto cleanup;
-		}
+		if (ret < 0)
+			return gnutls_assert_val(ret);
 		break;
 
 	case GNUTLS_PK_MLKEM768:
@@ -161,10 +140,10 @@ static int client_gen_key_share_single(gnutls_session_t session,
 
 		ret = _gnutls_pk_generate_keys(
 			group->pk, 0, &session->key.kshare.kem_params, 1);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
+		if (ret < 0)
+			return gnutls_assert_val(ret);
+
+		session->key.kshare.kem_params.algo = group->pk;
 		break;
 
 	default:
@@ -173,8 +152,25 @@ static int client_gen_key_share_single(gnutls_session_t session,
 		return GNUTLS_E_INT_RET_0;
 	}
 
+	return 0;
+}
+
+static int client_append_key_share_single(gnutls_session_t session,
+					  const gnutls_group_entry_st *group,
+					  gnutls_buffer_st *extdata)
+{
+	gnutls_datum_t tmp = { NULL, 0 };
+	int ret;
+
 	switch (group->pk) {
 	case GNUTLS_PK_EC:
+		ret = _gnutls_ecc_ansi_x962_export(
+			group->curve,
+			session->key.kshare.ecdh_params.params[ECC_X],
+			session->key.kshare.ecdh_params.params[ECC_Y], &tmp);
+		if (ret < 0)
+			break;
+
 		ret = gnutls_buffer_append_data(extdata, tmp.data, tmp.size);
 		break;
 
@@ -203,9 +199,21 @@ static int client_gen_key_share_single(gnutls_session_t session,
 	if (ret < 0)
 		gnutls_assert();
 
-cleanup:
 	gnutls_free(tmp.data);
 	return ret;
+}
+
+static int client_gen_key_share_single(gnutls_session_t session,
+				       const gnutls_group_entry_st *group,
+				       gnutls_buffer_st *extdata)
+{
+	int ret;
+
+	ret = client_generate_key_share_single(session, group);
+	if (ret < 0)
+		return ret;
+
+	return client_append_key_share_single(session, group, extdata);
 }
 
 /*
