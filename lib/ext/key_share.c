@@ -1148,8 +1148,6 @@ static int key_share_send_params(gnutls_session_t session,
 			       sizeof(selected_groups) /
 				       sizeof(selected_groups[0]));
 
-			/* 0. select max_groups groups of different PK type */
-			groups_selected = 0;
 			for (i = 0;
 			     i < session->internals.priorities->groups.size;
 			     i++) {
@@ -1166,23 +1164,21 @@ static int key_share_send_params(gnutls_session_t session,
 				}
 				if (j < groups_selected)
 					continue;
+
 				_gnutls_debug_log("selecting group %s\n",
 						  group->name);
-
 				selected_groups[groups_selected++] = group;
-				if (groups_selected >= max_groups)
-					break;
-			}
 
-			/* 1. generate and send each selected group */
-			for (i = 0; i < groups_selected; i++) {
-				ret = client_gen_key_share(
-					session, selected_groups[i], extdata);
+				ret = client_gen_key_share(session, group,
+							   extdata);
 				if (ret == GNUTLS_E_INT_RET_0)
 					return gnutls_assert_val(
 						GNUTLS_E_INTERNAL_ERROR);
 				if (ret < 0)
 					return gnutls_assert_val(ret);
+
+				if (groups_selected >= max_groups)
+					break;
 			}
 		}
 
