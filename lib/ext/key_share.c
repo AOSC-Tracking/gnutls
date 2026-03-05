@@ -86,14 +86,14 @@ static int client_gen_key_share_single(gnutls_session_t session,
 		if (ret < 0)
 			return gnutls_assert_val(ret);
 
+		session->key.kshare.ecdh_params.algo = group->pk;
+		session->key.kshare.ecdh_params.curve = group->curve;
+
 		ret = gnutls_buffer_append_data(extdata, tmp.data, tmp.size);
 		if (ret < 0) {
 			gnutls_assert();
 			goto cleanup;
 		}
-
-		session->key.kshare.ecdh_params.algo = group->pk;
-		session->key.kshare.ecdh_params.curve = group->curve;
 
 		ret = 0;
 		break;
@@ -111,6 +111,9 @@ static int client_gen_key_share_single(gnutls_session_t session,
 			goto cleanup;
 		}
 
+		session->key.kshare.ecdhx_params.algo = group->pk;
+		session->key.kshare.ecdhx_params.curve = group->curve;
+
 		ret = gnutls_buffer_append_data(
 			extdata, session->key.kshare.ecdhx_params.raw_pub.data,
 			session->key.kshare.ecdhx_params.raw_pub.size);
@@ -118,9 +121,6 @@ static int client_gen_key_share_single(gnutls_session_t session,
 			gnutls_assert();
 			goto cleanup;
 		}
-
-		session->key.kshare.ecdhx_params.algo = group->pk;
-		session->key.kshare.ecdhx_params.curve = group->curve;
 
 		ret = 0;
 		break;
