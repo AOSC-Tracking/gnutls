@@ -66,13 +66,6 @@ static int client_generate_key_share_single(gnutls_session_t session,
 
 	switch (group->pk) {
 	case GNUTLS_PK_EC:
-		if (session->key.kshare.ecdh_params.algo == group->pk &&
-		    session->key.kshare.ecdh_params.curve == group->curve) {
-			_gnutls_debug_log("reusing key share for group %s\n",
-					  group->name);
-			return 0;
-		}
-
 		gnutls_pk_params_release(&session->key.kshare.ecdh_params);
 		gnutls_pk_params_init(&session->key.kshare.ecdh_params);
 
@@ -88,13 +81,6 @@ static int client_generate_key_share_single(gnutls_session_t session,
 
 	case GNUTLS_PK_ECDH_X25519:
 	case GNUTLS_PK_ECDH_X448:
-		if (session->key.kshare.ecdhx_params.algo == group->pk &&
-		    session->key.kshare.ecdhx_params.curve == group->curve) {
-			_gnutls_debug_log("reusing key share for group %s\n",
-					  group->name);
-			return 0;
-		}
-
 		gnutls_pk_params_release(&session->key.kshare.ecdhx_params);
 		gnutls_pk_params_init(&session->key.kshare.ecdhx_params);
 
@@ -109,13 +95,6 @@ static int client_generate_key_share_single(gnutls_session_t session,
 		break;
 
 	case GNUTLS_PK_DH:
-		if (session->key.kshare.dh_params.algo == group->pk &&
-		    session->key.kshare.dh_params.dh_group == group->id) {
-			_gnutls_debug_log("reusing key share for group %s\n",
-					  group->name);
-			return 0;
-		}
-
 		/* we need to initialize the group parameters first */
 		gnutls_pk_params_release(&session->key.kshare.dh_params);
 		gnutls_pk_params_init(&session->key.kshare.dh_params);
@@ -156,12 +135,6 @@ static int client_generate_key_share_single(gnutls_session_t session,
 	case GNUTLS_PK_MLKEM768:
 	case GNUTLS_PK_MLKEM1024:
 	case GNUTLS_PK_EXP_KYBER768:
-		if (session->key.kshare.kem_params.algo == group->pk) {
-			_gnutls_debug_log("reusing key share for group %s\n",
-					  group->name);
-			return 0;
-		}
-
 		gnutls_pk_params_release(&session->key.kshare.kem_params);
 		gnutls_pk_params_init(&session->key.kshare.kem_params);
 
@@ -286,6 +259,53 @@ static int client_gen_key_share(gnutls_session_t session,
 
 	for (size_t i = 0; groups[i]; i++) {
 		ret = client_gen_key_share_single(session, groups[i], extdata);
+		if (ret < 0)
+			return gnutls_assert_val(ret);
+	}
+
+	gnutls_audit_pop_context();
+
+	/* copy actual length */
+	_gnutls_write_uint16(extdata->length - length_pos - 2,
+			     &extdata->data[length_pos]);
+
+	return 0;
+}
+
+static int client_append_key_share(gnutls_session_t session,
+				   const gnutls_group_entry_st *group,
+				   gnutls_buffer_st *extdata)
+{
+	unsigned int length_pos;
+	const gnutls_group_entry_st *groups[MAX_HYBRID_GROUPS + 1] = {
+		NULL,
+	};
+	int ret;
+
+	_gnutls_handshake_log("EXT[%p]: sending key share for %s\n", session,
+			      group->name);
+
+	ret = _gnutls_buffer_append_prefix(extdata, 16, group->tls_id);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	/* save the position of length field */
+	length_pos = extdata->length;
+	ret = _gnutls_buffer_append_prefix(extdata, 16, 0);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	ret = _gnutls_group_expand(group, groups);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	_gnutls_audit_new_context_with_data("name", CRAU_STRING,
+					    "tls::key_exchange", "tls::group",
+					    CRAU_WORD, group->tls_id, NULL);
+
+	for (size_t i = 0; groups[i]; i++) {
+		ret = client_append_key_share_single(session, groups[i],
+						     extdata);
 		if (ret < 0)
 			return gnutls_assert_val(ret);
 	}
@@ -1077,14 +1097,57 @@ static inline bool pk_types_match(const gnutls_group_entry_st *a,
 	return overlap && overlap == i && overlap == j;
 }
 
+static inline bool pk_slots_collide_single(const gnutls_group_entry_st *a,
+					   const gnutls_group_entry_st *b)
+{
+	/* relies on pointer equality */
+	return pk_types_match_single(a, b) && a != b;
+}
+
+static inline bool pk_slots_collide(const gnutls_group_entry_st *a,
+				    const gnutls_group_entry_st *b)
+{
+	const gnutls_group_entry_st *sa[MAX_HYBRID_GROUPS + 1] = {
+		NULL,
+	};
+	const gnutls_group_entry_st *sb[MAX_HYBRID_GROUPS + 1] = {
+		NULL,
+	};
+	int ret;
+	size_t i = 0, j = 0;
+
+	ret = _gnutls_group_expand(a, sa);
+	if (ret < 0) {
+		gnutls_assert();
+		return false;
+	}
+
+	ret = _gnutls_group_expand(b, sb);
+	if (ret < 0) {
+		gnutls_assert();
+		return false;
+	}
+
+	for (i = 0; sa[i]; i++) {
+		for (j = 0; sb[j]; j++) {
+			if (pk_slots_collide_single(sa[i], sb[j]))
+				return true;
+		}
+	}
+	return false;
+}
+
 /* returns data_size or a negative number on failure
  */
 static int key_share_send_params(gnutls_session_t session,
 				 gnutls_buffer_st *extdata)
 {
-	unsigned i;
+	unsigned i, j, k;
 	int ret;
-	unsigned int generated = 0;
+	unsigned int groups_selected = 0, unique_shares_selected = 0;
+	const gnutls_group_entry_st *expanded[MAX_HYBRID_GROUPS + 1] = {
+		NULL,
+	};
 	const gnutls_group_entry_st *group;
 	const version_entry_st *ver;
 
@@ -1134,39 +1197,76 @@ static int key_share_send_params(gnutls_session_t session,
 			       sizeof(selected_groups) /
 				       sizeof(selected_groups[0]));
 
-			/* generate key shares for out top-(max_groups) groups
-			 * if they are of different PK type. */
+			const gnutls_group_entry_st
+				*unique_shares[3 * MAX_HYBRID_GROUPS] = {
+					NULL,
+				};
+
+			/* 0. select max_groups groups of different PK type */
+			groups_selected = 0;
 			for (i = 0;
 			     i < session->internals.priorities->groups.size;
 			     i++) {
-				unsigned int j;
-
 				group = session->internals.priorities->groups
 						.entry[i];
 
-				for (j = 0; j < generated; j++) {
+				for (j = 0; j < groups_selected; j++) {
 					if (pk_types_match(group,
-							   selected_groups[j])) {
+							   selected_groups[j]))
 						break;
-					}
+					if (pk_slots_collide(
+						    group, selected_groups[j]))
+						break;
 				}
-				if (j < generated) {
+				if (j < groups_selected)
 					continue;
-				}
+				_gnutls_debug_log("selecting group %s\n",
+						  group->name);
 
-				selected_groups[generated] = group;
+				selected_groups[groups_selected++] = group;
+				if (groups_selected >= max_groups)
+					break;
+			}
 
-				ret = client_gen_key_share(session, group,
-							   extdata);
-				if (ret == GNUTLS_E_INT_RET_0)
-					continue; /* no key share for this algorithm */
+			/* 1. ("dissect hybrids and uniquify standalones") */
+			for (i = 0; i < groups_selected; i++) {
+				ret = _gnutls_group_expand(selected_groups[i],
+							   expanded);
 				if (ret < 0)
 					return gnutls_assert_val(ret);
+				for (j = 0; expanded[j]; j++) {
+					for (k = 0; k < unique_shares_selected;
+					     k++) {
+						/* relies on pointer equality */
+						if (expanded[j] ==
+						    unique_shares[k])
+							break;
+					}
+					if (k != unique_shares_selected)
+						continue;
+					unique_shares[unique_shares_selected++] =
+						expanded[j];
+				}
+			}
 
-				generated++;
+			/* 2. generate */
+			for (k = 0; k < unique_shares_selected; k++) {
+				ret = client_generate_key_share_single(
+					session, unique_shares[k]);
+				/* hard to recover from GNUTLS_E_INT_RET_0 */
+				if (ret == GNUTLS_E_INT_RET_0)
+					return gnutls_assert_val(
+						GNUTLS_E_INTERNAL_ERROR);
+				if (ret < 0)
+					return gnutls_assert_val(ret);
+			}
 
-				if (generated >= max_groups)
-					break;
+			/* 3. append combined */
+			for (i = 0; i < groups_selected; i++) {
+				ret = client_append_key_share(
+					session, selected_groups[i], extdata);
+				if (ret < 0)
+					return gnutls_assert_val(ret);
 			}
 		}
 
