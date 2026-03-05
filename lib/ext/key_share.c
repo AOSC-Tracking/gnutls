@@ -88,14 +88,6 @@ static int client_gen_key_share_single(gnutls_session_t session,
 
 		session->key.kshare.ecdh_params.algo = group->pk;
 		session->key.kshare.ecdh_params.curve = group->curve;
-
-		ret = gnutls_buffer_append_data(extdata, tmp.data, tmp.size);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-
-		ret = 0;
 		break;
 
 	case GNUTLS_PK_ECDH_X25519:
@@ -113,16 +105,6 @@ static int client_gen_key_share_single(gnutls_session_t session,
 
 		session->key.kshare.ecdhx_params.algo = group->pk;
 		session->key.kshare.ecdhx_params.curve = group->curve;
-
-		ret = gnutls_buffer_append_data(
-			extdata, session->key.kshare.ecdhx_params.raw_pub.data,
-			session->key.kshare.ecdhx_params.raw_pub.size);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-
-		ret = 0;
 		break;
 
 	case GNUTLS_PK_DH:
@@ -169,16 +151,6 @@ static int client_gen_key_share_single(gnutls_session_t session,
 			ret = gnutls_assert_val(ret);
 			goto cleanup;
 		}
-
-		ret = _gnutls_buffer_append_fixed_mpi(
-			extdata, session->key.kshare.dh_params.params[DH_Y],
-			group->prime->size);
-		if (ret < 0) {
-			ret = gnutls_assert_val(ret);
-			goto cleanup;
-		}
-
-		ret = 0;
 		break;
 
 	case GNUTLS_PK_MLKEM768:
@@ -193,16 +165,6 @@ static int client_gen_key_share_single(gnutls_session_t session,
 			gnutls_assert();
 			goto cleanup;
 		}
-
-		ret = gnutls_buffer_append_data(
-			extdata, session->key.kshare.kem_params.raw_pub.data,
-			session->key.kshare.kem_params.raw_pub.size);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-
-		ret = 0;
 		break;
 
 	default:
@@ -210,6 +172,36 @@ static int client_gen_key_share_single(gnutls_session_t session,
 				  group->name);
 		return GNUTLS_E_INT_RET_0;
 	}
+
+	switch (group->pk) {
+	case GNUTLS_PK_EC:
+		ret = gnutls_buffer_append_data(extdata, tmp.data, tmp.size);
+		break;
+
+	case GNUTLS_PK_ECDH_X25519:
+	case GNUTLS_PK_ECDH_X448:
+		ret = gnutls_buffer_append_data(
+			extdata, session->key.kshare.ecdhx_params.raw_pub.data,
+			session->key.kshare.ecdhx_params.raw_pub.size);
+		break;
+
+	case GNUTLS_PK_DH:
+		ret = _gnutls_buffer_append_fixed_mpi(
+			extdata, session->key.kshare.dh_params.params[DH_Y],
+			group->prime->size);
+		break;
+
+	case GNUTLS_PK_MLKEM768:
+	case GNUTLS_PK_MLKEM1024:
+	case GNUTLS_PK_EXP_KYBER768:
+		ret = gnutls_buffer_append_data(
+			extdata, session->key.kshare.kem_params.raw_pub.data,
+			session->key.kshare.kem_params.raw_pub.size);
+		break;
+	}
+
+	if (ret < 0)
+		gnutls_assert();
 
 cleanup:
 	gnutls_free(tmp.data);
