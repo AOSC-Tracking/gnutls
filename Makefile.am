@@ -183,6 +183,9 @@ files-update:
 	@echo "******************************************************************************************"
 
 dist-hook:
+if !ENABLE_DANE
+	@echo "ERROR: Distribution requires libdane, please enable libdane" >&2; exit 1
+endif
 	if test -d "$(top_srcdir)/devel";then \
 		$(MAKE) -C $(top_srcdir) symbol-check && \
 		$(MAKE) -C $(top_srcdir) abi-check-latest; \
