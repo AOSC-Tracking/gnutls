@@ -160,10 +160,13 @@ shown below.
 @end verbatim
 
 In functions where this structure is a returned type, if the function succeeds,
-it is expected from the caller to use @code{gnutls_free()} to deinitialize the
-data element after use, unless otherwise specified. If the function fails, the
-contents of the @code{gnutls_datum_t} should be considered undefined and must
-not be deinitialized.
+it is expected from the caller to free the data element after use, unless
+otherwise specified. If the function fails, the contents of the
+@code{gnutls_datum_t} should be considered undefined and must not be freed.
+
+If requiring compatibility with versions older than 3.3.0, which allow replacement
+of the memory allocators, the @funcintref{gnutls_free} function must be used,
+otherwise the C library @code{free} is recommended.
 
 Other functions that require data for scattered read use a structure similar
 to @code{struct iovec} typically used by @funcintref{readv}. It is shown
@@ -347,8 +350,11 @@ data to the transport layer.
 Other callback functions may require more complicated input and data
 to be allocated. Such an example is
 @funcref{gnutls_srp_set_server_credentials_function}.
-All callbacks should allocate and free memory using
-@funcintref{gnutls_malloc} and @funcintref{gnutls_free}.
+
+If requiring compatibility with versions older than 3.3.0, which allow replacement
+of the memory allocators, callbacks must allocate and free memory using
+@funcintref{gnutls_malloc} and @funcintref{gnutls_free}, otherwise the C library
+@code{malloc} and @code{free} functions are recommended.
 
 
 @node Preparation

@@ -105,6 +105,11 @@ void *_gnutls_reallocarray(void *ptr, size_t nmemb, size_t size)
  *
  * The allocation function used is the one set by
  * gnutls_global_set_mem_functions().
+ *
+ * Deprecated: since 3.3.0 it is no longer possible to replace
+ * the internally used memory allocation functions using
+ * gnutls_global_set_mem_functions(); the system allocator
+ * will always be used.
  **/
 void *gnutls_malloc(size_t s)
 {
@@ -120,6 +125,10 @@ void *gnutls_malloc(size_t s)
  * The deallocation function used is the one set by
  * gnutls_global_set_mem_functions().
  *
+ * Deprecated: since 3.3.0 it is no longer possible to replace
+ * the internally used memory allocation functions using
+ * gnutls_global_set_mem_functions(); the system allocator
+ * will always be used.
  **/
 void gnutls_free(void *ptr)
 {
