@@ -47,6 +47,7 @@ extern gnutls_anon_client_credentials_t anon_cred;
 extern gnutls_certificate_credentials_t xcred;
 
 extern unsigned int verbose;
+extern char *dhparams_value;
 
 const char *ext_text = "";
 static int tls_ext_ok = 1;
@@ -566,52 +567,113 @@ test_code_t test_dhe_group(gnutls_session_t session)
 
 	ret2 = gnutls_dh_get_group(session, &gen, &prime);
 	if (ret2 >= 0) {
-		fp = fopen("debug-dh.out", "w");
-		if (fp == NULL)
-			return TEST_FAILED;
+		if (dhparams_value != NULL) {
+			fp = fopen(dhparams_value, "w");
+			if (fp == NULL) {
+				printf("\033[0;31m*****************************************************"
+				       "************\n");
+				printf("* Error: Failed to open file.\n");
+				printf("* Reason: The specified file or directory does not exist or "
+				       "could not be accessed.\n");
+				printf("***************************************************************"
+				       "**\033[0m\n");
+				return TEST_FAILED;
+			}
+			ext_text = "saved in debug-dh.out";
+			print = raw_to_string(gen.data, gen.size);
+			if (print) {
+				fprintf(fp, " Generator [%d bits]: %s\n",
+					gen.size * 8, print);
+			}
+			print = raw_to_string(prime.data, prime.size);
+			if (print) {
+				fprintf(fp, " Prime [%d bits]: %s\n",
+					prime.size * 8, print);
+			}
 
-		ext_text = "saved in debug-dh.out";
+			gnutls_dh_get_pubkey(session, &pubkey2);
+			print = raw_to_string(pubkey2.data, pubkey2.size);
+			if (print) {
+				fprintf(fp, " Pubkey [%d bits]: %s\n",
+					pubkey2.size * 8, print);
+			}
 
-		print = raw_to_string(gen.data, gen.size);
-		if (print) {
-			fprintf(fp, " Generator [%d bits]: %s\n", gen.size * 8,
-				print);
-		}
+			if (pubkey2.data && pubkey2.size == pubkey.size &&
+			    memcmp(pubkey.data, pubkey2.data, pubkey.size) ==
+				    0) {
+				fprintf(fp,
+					" (public key seems to be static among sessions)\n");
+			}
 
-		print = raw_to_string(prime.data, prime.size);
-		if (print) {
-			fprintf(fp, " Prime [%d bits]: %s\n", prime.size * 8,
-				print);
-		}
+			{
+				/* save the PKCS #3 params */
+				gnutls_dh_params_t dhp;
+				gnutls_datum_t p3;
 
-		gnutls_dh_get_pubkey(session, &pubkey2);
-		print = raw_to_string(pubkey2.data, pubkey2.size);
-		if (print) {
-			fprintf(fp, " Pubkey [%d bits]: %s\n", pubkey2.size * 8,
-				print);
-		}
+				ret2 = gnutls_dh_params_init(&dhp);
+				if (ret2 < 0) {
+					fclose(fp);
+					return TEST_FAILED;
+				}
 
-		if (pubkey2.data && pubkey2.size == pubkey.size &&
-		    memcmp(pubkey.data, pubkey2.data, pubkey.size) == 0) {
-			fprintf(fp,
-				" (public key seems to be static among sessions)\n");
-		}
+				ret2 = gnutls_dh_params_import_raw(dhp, &prime,
+								   &gen);
+				if (ret2 < 0) {
+					gnutls_dh_params_deinit(dhp);
+					fclose(fp);
+					return TEST_FAILED;
+				}
 
-		{
-			/* save the PKCS #3 params */
+				ret2 = gnutls_dh_params_export2_pkcs3(
+					dhp, GNUTLS_X509_FMT_PEM, &p3);
+				if (ret2 < 0) {
+					gnutls_dh_params_deinit(dhp);
+					fclose(fp);
+					return TEST_FAILED;
+				}
+
+				gnutls_dh_params_deinit(dhp);
+				fprintf(fp, "\n%s\n", p3.data);
+				gnutls_free(p3.data);
+			}
+			fclose(fp);
+		} else {
+			printf("ramesh");
+			printf("\033[0;33m");
+			print = raw_to_string(gen.data, gen.size);
+			if (print) {
+				printf(" Generator [%d bits]: %s\n",
+				       gen.size * 8, print);
+			}
+			print = raw_to_string(prime.data, prime.size);
+			if (print) {
+				printf(" Prime [%d bits]: %s\n", prime.size * 8,
+				       print);
+			}
+			gnutls_dh_get_pubkey(session, &pubkey2);
+			print = raw_to_string(pubkey2.data, pubkey2.size);
+			if (print) {
+				printf(" Pubkey [%d bits]: %s\n",
+				       pubkey2.size * 8, print);
+			}
+			if (pubkey2.data && pubkey2.size == pubkey.size &&
+			    memcmp(pubkey.data, pubkey2.data, pubkey.size) ==
+				    0) {
+				printf(" (public key seems to be static among sessions)\n");
+			}
 			gnutls_dh_params_t dhp;
 			gnutls_datum_t p3;
 
 			ret2 = gnutls_dh_params_init(&dhp);
 			if (ret2 < 0) {
-				fclose(fp);
+				printf("Error: Failed to initialize Diffie-Hellman parameters.\n");
 				return TEST_FAILED;
 			}
 
 			ret2 = gnutls_dh_params_import_raw(dhp, &prime, &gen);
 			if (ret2 < 0) {
 				gnutls_dh_params_deinit(dhp);
-				fclose(fp);
+				printf("Error: Failed to initialize Diffie-Hellman parameters.\n");
 				return TEST_FAILED;
 			}
 
@@ -619,16 +681,14 @@ test_code_t test_dhe_group(gnutls_session_t session)
 				dhp, GNUTLS_X509_FMT_PEM, &p3);
 			if (ret2 < 0) {
 				gnutls_dh_params_deinit(dhp);
-				fclose(fp);
+				printf("Error: Failed to initialize Diffie-Hellman parameters.\n");
 				return TEST_FAILED;
 			}
-
 			gnutls_dh_params_deinit(dhp);
-			fprintf(fp, "\n%s\n", p3.data);
+			printf("\n%s\n", p3.data);
 			gnutls_free(p3.data);
+			printf("\033[0m\n");
 		}
-
-		fclose(fp);
 	}
 	return ret;
 }

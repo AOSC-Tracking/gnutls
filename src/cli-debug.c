@@ -59,6 +59,7 @@ gnutls_certificate_credentials_t xcred;
 /* end of global stuff */
 
 unsigned int verbose = 0;
+const char *dhparams_value;
 
 extern const char *ext_text;
 
@@ -414,4 +415,10 @@ static void cmd_parser(int argc, char **argv)
 
 	if (HAVE_OPT(VERBOSE))
 		verbose++;
+
+	if (HAVE_OPT(DHPARAMS_OUT)) {
+		if (OPT_ARG(DHPARAMS_OUT) != NULL) {
+			dhparams_value = OPT_ARG(DHPARAMS_OUT);
+		}
+	}
 }

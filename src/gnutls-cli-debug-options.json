@@ -54,7 +54,14 @@
           "detail": "timestamp is an instance in time encoded as Unix time or in a human\n readable timestring such as \"29 Feb 2004\", \"2004-02-29\".\nFull documentation available at \n<https://www.gnu.org/software/coreutils/manual/html_node/Date-input-formats.html>\nor locally via info '(coreutils) date invocation'.",
           "argument-name": "timestamp",
           "argument-type": "string"
-        }
+        },
+        {
+          "long-option": "dhparams-out",
+          "description": "Write Diffie-Hellman parameters to a specified file. **Security Warning:** Avoid using this option in untrusted environments as it saves sensitive cryptographic data.",
+          "detail": "Diffie-Hellman parameters are used to establish a shared secret key between two parties during a secure connection. Saving these parameters exposes them to potential interception, which could compromise the security of the connection. Use this option only for debugging purposes in trusted environments.",
+          "argument-name": "file_path",
+          "argument-type": "string"
+        }        
       ]
     }
   ]
