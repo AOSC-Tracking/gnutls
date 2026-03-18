@@ -112,6 +112,30 @@ yum install -y valgrind libasan libasan-static libubsan nodejs softhsm faketime 
 yum install -y dieharder mbedtls-utils openssl libabigail libcmocka-devel socat util-linux
 ```
 
+Build to no admin acces example to use
+
+`for --prefix=$HOME --bindir=$HOME/bin --sbindir=$HOME/sbin --libdir=$HOME=/lib`
+
+use this
+
+```
+export PKG_CONFIG_PATH="$HOME/lib/pkgconfig"
+export LD_LIBRARY_PATH="$HOME/lib"
+export LD_RUN_PATH="$HOME/lib"
+export LDFLAGS="-L$HOME/lib"
+export PATH="$PATH:$HOME/bin:$HOME/sbin"
+export NETTLE_CFLAGS="-I$HOME/include"
+export NETTLE_LIBS="-L$HOME/lib -lnettle"
+export HOGWEED_CFLAGS="-I$HOME/include"
+export HOGWEED_LIBS="-L$HOME/lib -lhogweed"
+export GMP_CFLAGS="-I$HOME/include"
+export GMP_LIBS="-L$HOME/lib -lgmp"
+export LIBTASN1_CFLAGS="-I$HOME/include"
+export LIBTASN1_LIBS="-L$HOME/lib -ltasn1"
+
+```
+
+
 
 To download the version controlled sources:
 
