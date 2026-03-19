@@ -1362,7 +1362,8 @@ int _gnutls_write_pbkdf2_params(asn1_node pasn,
 		goto error;
 	}
 
-	result = asn1_write_value(pbkdf2_asn, "prf.parameters", NULL, 0);
+	result = asn1_write_value(pbkdf2_asn, "prf.parameters", ASN1_NULL,
+				  ASN1_NULL_SIZE);
 	if (result != ASN1_SUCCESS) {
 		gnutls_assert();
 		result = _gnutls_asn2err(result);
