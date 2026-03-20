@@ -2154,6 +2154,8 @@ static int fixup_spki_params(const gnutls_pk_params_st *key_params,
 	} else if (params->pk == GNUTLS_PK_DSA ||
 		   params->pk == GNUTLS_PK_ECDSA) {
 		params->dsa_dig = se->hash;
+	} else if (params->pk == GNUTLS_PK_RSA) {
+		params->rsa_pkcs1_dig = se->hash;
 	}
 
 	return 0;
@@ -2204,7 +2206,7 @@ int gnutls_pubkey_verify_data2(gnutls_pubkey_t pubkey,
 		return gnutls_assert_val(ret);
 
 	me = hash_to_entry(se->hash);
-	if (me == NULL && !_gnutls_pk_is_not_prehashed(se->pk))
+	if (me == NULL && !se->no_prehashed)
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
 	ret = _gnutls_x509_spki_copy(&params, &pubkey->params.spki);
@@ -2263,10 +2265,6 @@ int gnutls_pubkey_verify_hash2(gnutls_pubkey_t key,
 		return GNUTLS_E_INVALID_REQUEST;
 	}
 
-	if (_gnutls_pk_is_not_prehashed(key->params.algo)) {
-		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
-	}
-
 	ret = _gnutls_x509_spki_copy(&params, &key->params.spki);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
@@ -2278,6 +2276,7 @@ int gnutls_pubkey_verify_hash2(gnutls_pubkey_t key,
 			goto cleanup;
 		}
 		params.pk = GNUTLS_PK_RSA;
+		params.flags |= GNUTLS_PK_FLAG_PREHASHED;
 		/* we do not check for insecure algorithms with this flag */
 		ret = _gnutls_pk_verify(params.pk, hash, signature,
 					&key->params, &params);
@@ -2293,6 +2292,12 @@ int gnutls_pubkey_verify_hash2(gnutls_pubkey_t key,
 			goto cleanup;
 		}
 
+		if (se->no_prehashed) {
+			gnutls_assert();
+			ret = GNUTLS_E_INVALID_REQUEST;
+			goto cleanup;
+		}
+
 		ret = pubkey_supports_sig(key, se);
 		if (ret < 0) {
 			gnutls_assert();
@@ -2302,7 +2307,7 @@ int gnutls_pubkey_verify_hash2(gnutls_pubkey_t key,
 		params.pk = se->pk;
 
 		me = hash_to_entry(se->hash);
-		if (me == NULL && !_gnutls_pk_is_not_prehashed(se->pk)) {
+		if (me == NULL) {
 			gnutls_assert();
 			ret = GNUTLS_E_INVALID_REQUEST;
 			goto cleanup;
@@ -2492,65 +2497,27 @@ static int _pkcs1_rsa_verify_sig(gnutls_pk_algorithm_t pk,
 				 gnutls_pk_params_st *params,
 				 gnutls_x509_spki_st *sign_params)
 {
-	int ret;
-	uint8_t md[MAX_HASH_SIZE], *cmp;
-	unsigned int digest_size;
-	gnutls_datum_t d, di;
-
 	if (unlikely(me == NULL))
 		return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
-	digest_size = _gnutls_hash_get_algo_len(me);
 	if (prehash) {
-		if (prehash->data == NULL || prehash->size != digest_size)
+		sign_params->flags |= GNUTLS_PK_FLAG_PREHASHED;
+
+		if (prehash->data == NULL ||
+		    prehash->size != _gnutls_hash_get_algo_len(me))
 			return gnutls_assert_val(GNUTLS_E_INVALID_REQUEST);
 
-		cmp = prehash->data;
+		return _gnutls_pk_verify(pk, prehash, signature, params,
+					 sign_params);
 	} else {
 		if (!text) {
 			gnutls_assert();
 			return GNUTLS_E_INVALID_REQUEST;
 		}
 
-		ret = _gnutls_hash_fast((gnutls_digest_algorithm_t)me->id,
-					text->data, text->size, md);
-		if (ret < 0) {
-			gnutls_assert();
-			return ret;
-		}
-
-		cmp = md;
+		return _gnutls_pk_verify(pk, text, signature, params,
+					 sign_params);
 	}
-
-	d.data = cmp;
-	d.size = digest_size;
-
-	if (pk == GNUTLS_PK_RSA) {
-		switch (me->id) {
-		case GNUTLS_MAC_SHA256:
-		case GNUTLS_MAC_SHA384:
-		case GNUTLS_MAC_SHA512:
-		case GNUTLS_MAC_SHA224:
-			break;
-		default:
-			_gnutls_switch_fips_state(
-				GNUTLS_FIPS140_OP_NOT_APPROVED);
-		}
-
-		/* decrypted is a BER encoded data of type DigestInfo
-		 */
-		ret = encode_ber_digest_info(me, &d, &di);
-		if (ret < 0)
-			return gnutls_assert_val(ret);
-
-		ret = _gnutls_pk_verify(pk, &di, signature, params,
-					sign_params);
-		_gnutls_free_datum(&di);
-	} else {
-		ret = _gnutls_pk_verify(pk, &d, signature, params, sign_params);
-	}
-
-	return ret;
 }
 
 /* Hashes input data and verifies a signature.
@@ -2564,6 +2531,8 @@ static int dsa_verify_hashed_data(gnutls_pk_algorithm_t pk,
 {
 	gnutls_datum_t digest;
 	unsigned int hash_len;
+
+	sign_params->flags |= GNUTLS_PK_FLAG_PREHASHED;
 
 	if (algo == NULL)
 		algo = _gnutls_dsa_q_to_hash(params, &hash_len);
@@ -2593,22 +2562,10 @@ static int dsa_verify_data(gnutls_pk_algorithm_t pk, const mac_entry_st *algo,
 			   gnutls_pk_params_st *params,
 			   gnutls_x509_spki_st *sign_params)
 {
-	int ret;
-	uint8_t _digest[MAX_HASH_SIZE];
-	gnutls_datum_t digest;
-
 	if (algo == NULL)
 		algo = _gnutls_dsa_q_to_hash(params, NULL);
 
-	ret = _gnutls_hash_fast((gnutls_digest_algorithm_t)algo->id, data->data,
-				data->size, _digest);
-	if (ret < 0)
-		return gnutls_assert_val(ret);
-
-	digest.data = _digest;
-	digest.size = _gnutls_hash_get_algo_len(algo);
-
-	return _gnutls_pk_verify(pk, &digest, signature, params, sign_params);
+	return _gnutls_pk_verify(pk, data, signature, params, sign_params);
 }
 
 /* Verifies the signature data, and returns GNUTLS_E_PK_SIG_VERIFY_FAILED if 

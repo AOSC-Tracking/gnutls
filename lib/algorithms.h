@@ -432,6 +432,9 @@ struct gnutls_sign_entry_st {
 	/* 0 if it matches the predefined hash output size, otherwise
 	 * it is truncated or expanded (with XOF) */
 	unsigned hash_output_size;
+
+	/* true if the algorithm cannot sign pre-hashed data */
+	bool no_prehashed;
 };
 typedef struct gnutls_sign_entry_st gnutls_sign_entry_st;
 
@@ -488,8 +491,6 @@ unsigned int _gnutls_pk_bits_to_subgroup_bits(unsigned int pk_bits);
 gnutls_digest_algorithm_t _gnutls_pk_bits_to_sha_hash(unsigned int pk_bits);
 
 gnutls_digest_algorithm_t _gnutls_hash_size_to_sha_hash(unsigned int size);
-
-bool _gnutls_pk_is_not_prehashed(gnutls_pk_algorithm_t algorithm);
 
 /* ECC */
 typedef struct gnutls_ecc_curve_entry_st {

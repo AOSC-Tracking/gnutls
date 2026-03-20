@@ -117,7 +117,6 @@ struct gnutls_pk_entry {
 	gnutls_pk_algorithm_t id;
 	gnutls_ecc_curve_t
 		curve; /* to map PK to specific OID, we need to know the curve for EdDSA */
-	bool no_prehashed; /* non-zero if the algorithm cannot sign pre-hashed data */
 };
 typedef struct gnutls_pk_entry gnutls_pk_entry;
 
@@ -183,13 +182,11 @@ static const gnutls_pk_entry pk_algorithms[] = {
 	{ .name = "EdDSA (Ed25519)",
 	  .oid = SIG_EDDSA_SHA512_OID,
 	  .id = GNUTLS_PK_EDDSA_ED25519,
-	  .curve = GNUTLS_ECC_CURVE_ED25519,
-	  .no_prehashed = 1 },
+	  .curve = GNUTLS_ECC_CURVE_ED25519 },
 	{ .name = "EdDSA (Ed448)",
 	  .oid = SIG_ED448_OID,
 	  .id = GNUTLS_PK_EDDSA_ED448,
-	  .curve = GNUTLS_ECC_CURVE_ED448,
-	  .no_prehashed = 1 },
+	  .curve = GNUTLS_ECC_CURVE_ED448 },
 	{ .name = "DH",
 	  .oid = NULL,
 	  .id = GNUTLS_PK_DH,
@@ -213,18 +210,15 @@ static const gnutls_pk_entry pk_algorithms[] = {
 	{ .name = "ML-DSA-44",
 	  .oid = MLDSA44_OID,
 	  .id = GNUTLS_PK_MLDSA44,
-	  .curve = GNUTLS_ECC_CURVE_INVALID,
-	  .no_prehashed = 1 },
+	  .curve = GNUTLS_ECC_CURVE_INVALID },
 	{ .name = "ML-DSA-65",
 	  .oid = MLDSA65_OID,
 	  .id = GNUTLS_PK_MLDSA65,
-	  .curve = GNUTLS_ECC_CURVE_INVALID,
-	  .no_prehashed = 1 },
+	  .curve = GNUTLS_ECC_CURVE_INVALID },
 	{ .name = "ML-DSA-87",
 	  .oid = MLDSA87_OID,
 	  .id = GNUTLS_PK_MLDSA87,
-	  .curve = GNUTLS_ECC_CURVE_INVALID,
-	  .no_prehashed = 1 },
+	  .curve = GNUTLS_ECC_CURVE_INVALID },
 	{ .name = "UNKNOWN",
 	  .oid = NULL,
 	  .id = GNUTLS_PK_UNKNOWN,
@@ -342,27 +336,6 @@ const char *gnutls_pk_get_name(gnutls_pk_algorithm_t algorithm)
 		}
 
 	return ret;
-}
-
-/*-
- * _gnutls_pk_is_not_prehashed:
- * @algorithm: is a public key algorithm
- *
- * Returns non-zero when the public key algorithm does not support pre-hashed
- * data.
- *
- * Since: 3.6.0
- **/
-bool _gnutls_pk_is_not_prehashed(gnutls_pk_algorithm_t algorithm)
-{
-	const gnutls_pk_entry *p;
-
-	for (p = pk_algorithms; p->name != NULL; p++)
-		if (algorithm == p->id) {
-			return p->no_prehashed;
-		}
-
-	return 0;
 }
 
 /**
