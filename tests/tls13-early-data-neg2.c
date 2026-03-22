@@ -121,9 +121,13 @@ static void client(int sds[])
 					fail("client: unexpected non-zero value of max_early_data_size = %d\n",
 					     (int)gnutls_record_get_max_early_data_size(
 						     session));
-				if (gnutls_record_send_early_data(
-					    session, EARLY_MSG,
-					    sizeof(EARLY_MSG)) >= 0)
+				do {
+					ret = gnutls_record_send_early_data(
+						session, EARLY_MSG,
+						sizeof(EARLY_MSG));
+				} while (ret == GNUTLS_E_AGAIN ||
+					 ret == GNUTLS_E_INTERRUPTED);
+				if (ret >= 0)
 					fail("client: unexpected early data sent\n");
 			} else {
 				if (gnutls_record_get_max_early_data_size(
@@ -133,9 +137,13 @@ static void client(int sds[])
 					     (int)gnutls_record_get_max_early_data_size(
 						     session),
 					     DEFAULT_MAX_EARLY_DATA_SIZE);
-				assert(gnutls_record_send_early_data(
-					       session, EARLY_MSG,
-					       sizeof(EARLY_MSG)) >= 0);
+				do {
+					ret = gnutls_record_send_early_data(
+						session, EARLY_MSG,
+						sizeof(EARLY_MSG));
+				} while (ret == GNUTLS_E_AGAIN ||
+					 ret == GNUTLS_E_INTERRUPTED);
+				assert(ret >= 0);
 			}
 		}
 
@@ -158,7 +166,12 @@ static void client(int sds[])
 			gnutls_free(session_data.data);
 			session_data.data = NULL;
 			/* get the session data size */
-			ret = gnutls_session_get_data2(session, &session_data);
+			gnutls_free(session_data.data);
+			do {
+				ret = gnutls_session_get_data2(session,
+							       &session_data);
+			} while (ret == GNUTLS_E_AGAIN ||
+				 ret == GNUTLS_E_INTERRUPTED);
 			if (ret < 0)
 				fail("client: Getting resume data failed\n");
 		}
@@ -167,12 +180,14 @@ static void client(int sds[])
 			fail("client: Session unexpectedly resumed (%d)\n", t);
 		}
 
-		gnutls_record_send(session, MSG, strlen(MSG));
+		do {
+			ret = gnutls_record_send(session, MSG, strlen(MSG));
+		} while (ret == GNUTLS_E_AGAIN || ret == GNUTLS_E_INTERRUPTED);
 
 		do {
 			ret = gnutls_record_recv(session, buffer,
 						 sizeof(buffer));
-		} while (ret == GNUTLS_E_AGAIN);
+		} while (ret == GNUTLS_E_AGAIN || ret == GNUTLS_E_INTERRUPTED);
 		if (ret == 0) {
 			if (debug)
 				success("client: Peer has closed the TLS connection\n");
@@ -181,7 +196,9 @@ static void client(int sds[])
 			fail("client: Error: %s\n", gnutls_strerror(ret));
 		}
 
-		gnutls_bye(session, GNUTLS_SHUT_WR);
+		do {
+			ret = gnutls_bye(session, GNUTLS_SHUT_WR);
+		} while (ret == GNUTLS_E_AGAIN || ret == GNUTLS_E_INTERRUPTED);
 
 		close(sd);
 
@@ -328,7 +345,11 @@ static void server(int sds[])
 
 		for (;;) {
 			memset(buffer, 0, MAX_BUF + 1);
-			ret = gnutls_record_recv(session, buffer, MAX_BUF);
+			do {
+				ret = gnutls_record_recv(session, buffer,
+							 MAX_BUF);
+			} while (ret == GNUTLS_E_AGAIN ||
+				 ret == GNUTLS_E_INTERRUPTED);
 
 			if (ret == 0) {
 				if (debug)
@@ -341,13 +362,19 @@ static void server(int sds[])
 			} else if (ret > 0) {
 				/* echo data back to the client
 				 */
-				gnutls_record_send(session, buffer,
-						   strlen(buffer));
+				do {
+					ret = gnutls_record_send(
+						session, buffer,
+						strlen(buffer));
+				} while (ret == GNUTLS_E_AGAIN ||
+					 ret == GNUTLS_E_INTERRUPTED);
 			}
 		}
 		/* do not wait for the peer to close the connection.
 		 */
-		gnutls_bye(session, GNUTLS_SHUT_WR);
+		do {
+			ret = gnutls_bye(session, GNUTLS_SHUT_WR);
+		} while (ret == GNUTLS_E_AGAIN || ret == GNUTLS_E_INTERRUPTED);
 
 		close(sd);
 
