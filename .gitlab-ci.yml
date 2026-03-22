@@ -1,3 +1,10 @@
+include:
+  - template: Code-Quality.gitlab-ci.yml
+
+code_quality:
+  variables:
+    SOURCE_CODE: lib
+
 stages:
   - bootstrap
   - build
