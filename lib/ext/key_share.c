@@ -59,73 +59,60 @@ const hello_ext_entry_st ext_mod_key_share = {
 	.cannot_be_overriden = 1
 };
 
-static int client_gen_key_share_single(gnutls_session_t session,
-				       const gnutls_group_entry_st *group,
-				       gnutls_buffer_st *extdata)
+static int client_generate_key_share_single(gnutls_session_t session,
+					    const gnutls_group_entry_st *group)
 {
-	gnutls_datum_t tmp = { NULL, 0 };
 	int ret;
 
 	switch (group->pk) {
 	case GNUTLS_PK_EC:
+		if (session->key.kshare.ecdh_params.algo == group->pk &&
+		    session->key.kshare.ecdh_params.curve == group->curve) {
+			_gnutls_debug_log("reusing key share for group %s\n",
+					  group->name);
+			return 0;
+		}
 		gnutls_pk_params_release(&session->key.kshare.ecdh_params);
 		gnutls_pk_params_init(&session->key.kshare.ecdh_params);
 
 		ret = _gnutls_pk_generate_keys(group->pk, group->curve,
 					       &session->key.kshare.ecdh_params,
 					       1);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-
-		ret = _gnutls_ecc_ansi_x962_export(
-			group->curve,
-			session->key.kshare.ecdh_params.params[ECC_X],
-			session->key.kshare.ecdh_params.params[ECC_Y], &tmp);
 		if (ret < 0)
 			return gnutls_assert_val(ret);
 
-		ret = gnutls_buffer_append_data(extdata, tmp.data, tmp.size);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-
 		session->key.kshare.ecdh_params.algo = group->pk;
 		session->key.kshare.ecdh_params.curve = group->curve;
-
-		ret = 0;
 		break;
 
 	case GNUTLS_PK_ECDH_X25519:
 	case GNUTLS_PK_ECDH_X448:
+		if (session->key.kshare.ecdhx_params.algo == group->pk &&
+		    session->key.kshare.ecdhx_params.curve == group->curve) {
+			_gnutls_debug_log("reusing key share for group %s\n",
+					  group->name);
+			return 0;
+		}
 		gnutls_pk_params_release(&session->key.kshare.ecdhx_params);
 		gnutls_pk_params_init(&session->key.kshare.ecdhx_params);
 
 		ret = _gnutls_pk_generate_keys(
 			group->pk, group->curve,
 			&session->key.kshare.ecdhx_params, 1);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-
-		ret = gnutls_buffer_append_data(
-			extdata, session->key.kshare.ecdhx_params.raw_pub.data,
-			session->key.kshare.ecdhx_params.raw_pub.size);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
+		if (ret < 0)
+			return gnutls_assert_val(ret);
 
 		session->key.kshare.ecdhx_params.algo = group->pk;
 		session->key.kshare.ecdhx_params.curve = group->curve;
-
-		ret = 0;
 		break;
 
 	case GNUTLS_PK_DH:
+		if (session->key.kshare.dh_params.algo == group->pk &&
+		    session->key.kshare.dh_params.dh_group == group->id) {
+			_gnutls_debug_log("reusing key share for group %s\n",
+					  group->name);
+			return 0;
+		}
 		/* we need to initialize the group parameters first */
 		gnutls_pk_params_release(&session->key.kshare.dh_params);
 		gnutls_pk_params_init(&session->key.kshare.dh_params);
@@ -133,29 +120,23 @@ static int client_gen_key_share_single(gnutls_session_t session,
 		ret = _gnutls_mpi_init_scan_nz(
 			&session->key.kshare.dh_params.params[DH_G],
 			group->generator->data, group->generator->size);
-		if (ret < 0) {
-			ret = gnutls_assert_val(
+		if (ret < 0)
+			return gnutls_assert_val(
 				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
-			goto cleanup;
-		}
 
 		ret = _gnutls_mpi_init_scan_nz(
 			&session->key.kshare.dh_params.params[DH_P],
 			group->prime->data, group->prime->size);
-		if (ret < 0) {
-			ret = gnutls_assert_val(
+		if (ret < 0)
+			return gnutls_assert_val(
 				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
-			goto cleanup;
-		}
 
 		ret = _gnutls_mpi_init_scan_nz(
 			&session->key.kshare.dh_params.params[DH_Q],
 			group->q->data, group->q->size);
-		if (ret < 0) {
-			ret = gnutls_assert_val(
+		if (ret < 0)
+			return gnutls_assert_val(
 				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
-			goto cleanup;
-		}
 
 		session->key.kshare.dh_params.algo = group->pk;
 		session->key.kshare.dh_params.dh_group =
@@ -165,44 +146,27 @@ static int client_gen_key_share_single(gnutls_session_t session,
 
 		ret = _gnutls_pk_generate_keys(
 			group->pk, 0, &session->key.kshare.dh_params, 1);
-		if (ret < 0) {
-			ret = gnutls_assert_val(ret);
-			goto cleanup;
-		}
-
-		ret = _gnutls_buffer_append_fixed_mpi(
-			extdata, session->key.kshare.dh_params.params[DH_Y],
-			group->prime->size);
-		if (ret < 0) {
-			ret = gnutls_assert_val(ret);
-			goto cleanup;
-		}
-
-		ret = 0;
+		if (ret < 0)
+			return gnutls_assert_val(ret);
 		break;
 
 	case GNUTLS_PK_MLKEM768:
 	case GNUTLS_PK_MLKEM1024:
 	case GNUTLS_PK_EXP_KYBER768:
+		if (session->key.kshare.kem_params.algo == group->pk) {
+			_gnutls_debug_log("reusing key share for group %s\n",
+					  group->name);
+			return 0;
+		}
 		gnutls_pk_params_release(&session->key.kshare.kem_params);
 		gnutls_pk_params_init(&session->key.kshare.kem_params);
 
 		ret = _gnutls_pk_generate_keys(
 			group->pk, 0, &session->key.kshare.kem_params, 1);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
+		if (ret < 0)
+			return gnutls_assert_val(ret);
 
-		ret = gnutls_buffer_append_data(
-			extdata, session->key.kshare.kem_params.raw_pub.data,
-			session->key.kshare.kem_params.raw_pub.size);
-		if (ret < 0) {
-			gnutls_assert();
-			goto cleanup;
-		}
-
-		ret = 0;
+		session->key.kshare.kem_params.algo = group->pk;
 		break;
 
 	default:
@@ -211,9 +175,68 @@ static int client_gen_key_share_single(gnutls_session_t session,
 		return GNUTLS_E_INT_RET_0;
 	}
 
-cleanup:
+	return 0;
+}
+
+static int client_append_key_share_single(gnutls_session_t session,
+					  const gnutls_group_entry_st *group,
+					  gnutls_buffer_st *extdata)
+{
+	gnutls_datum_t tmp = { NULL, 0 };
+	int ret;
+
+	switch (group->pk) {
+	case GNUTLS_PK_EC:
+		ret = _gnutls_ecc_ansi_x962_export(
+			group->curve,
+			session->key.kshare.ecdh_params.params[ECC_X],
+			session->key.kshare.ecdh_params.params[ECC_Y], &tmp);
+		if (ret < 0)
+			break;
+
+		ret = gnutls_buffer_append_data(extdata, tmp.data, tmp.size);
+		break;
+
+	case GNUTLS_PK_ECDH_X25519:
+	case GNUTLS_PK_ECDH_X448:
+		ret = gnutls_buffer_append_data(
+			extdata, session->key.kshare.ecdhx_params.raw_pub.data,
+			session->key.kshare.ecdhx_params.raw_pub.size);
+		break;
+
+	case GNUTLS_PK_DH:
+		ret = _gnutls_buffer_append_fixed_mpi(
+			extdata, session->key.kshare.dh_params.params[DH_Y],
+			group->prime->size);
+		break;
+
+	case GNUTLS_PK_MLKEM768:
+	case GNUTLS_PK_MLKEM1024:
+	case GNUTLS_PK_EXP_KYBER768:
+		ret = gnutls_buffer_append_data(
+			extdata, session->key.kshare.kem_params.raw_pub.data,
+			session->key.kshare.kem_params.raw_pub.size);
+		break;
+	}
+
+	if (ret < 0)
+		gnutls_assert();
+
 	gnutls_free(tmp.data);
 	return ret;
+}
+
+static int client_gen_key_share_single(gnutls_session_t session,
+				       const gnutls_group_entry_st *group,
+				       gnutls_buffer_st *extdata)
+{
+	int ret;
+
+	ret = client_generate_key_share_single(session, group);
+	if (ret < 0)
+		return ret;
+
+	return client_append_key_share_single(session, group, extdata);
 }
 
 /*
@@ -271,6 +294,7 @@ static int client_gen_key_share(gnutls_session_t session,
 
 	return 0;
 }
+
 
 static int server_gen_key_share_single(gnutls_session_t session,
 				       const gnutls_group_entry_st *group,
@@ -1010,15 +1034,15 @@ static int key_share_recv_params(gnutls_session_t session, const uint8_t *data,
 	return 0;
 }
 
-static inline bool pk_types_overlap_single(const gnutls_group_entry_st *a,
-					   const gnutls_group_entry_st *b)
+static inline bool pk_types_match_single(const gnutls_group_entry_st *a,
+					 const gnutls_group_entry_st *b)
 {
 	return a->pk == b->pk || (IS_ECDHX(a->pk) && IS_ECDHX(b->pk)) ||
 	       (IS_KEM(a->pk) && IS_KEM(b->pk));
 }
 
-static inline bool pk_types_overlap(const gnutls_group_entry_st *a,
-				    const gnutls_group_entry_st *b)
+static inline bool pk_types_match(const gnutls_group_entry_st *a,
+				  const gnutls_group_entry_st *b)
 {
 	const gnutls_group_entry_st *sa[MAX_HYBRID_GROUPS + 1] = {
 		NULL,
@@ -1027,6 +1051,7 @@ static inline bool pk_types_overlap(const gnutls_group_entry_st *a,
 		NULL,
 	};
 	int ret;
+	size_t i = 0, j = 0, overlap = 0;
 
 	ret = _gnutls_group_expand(a, sa);
 	if (ret < 0) {
@@ -1040,24 +1065,24 @@ static inline bool pk_types_overlap(const gnutls_group_entry_st *a,
 		return false;
 	}
 
-	for (size_t i = 0; sa[i]; i++) {
-		for (size_t j = 0; sb[j]; j++) {
-			if (pk_types_overlap_single(sa[i], sb[j]))
-				return true;
+	for (i = 0; sa[i]; i++) {
+		for (j = 0; sb[j]; j++) {
+			if (pk_types_match_single(sa[i], sb[j]))
+				overlap++;
 		}
 	}
-
-	return false;
+	return overlap && overlap == i && overlap == j;
 }
+
 
 /* returns data_size or a negative number on failure
  */
 static int key_share_send_params(gnutls_session_t session,
 				 gnutls_buffer_st *extdata)
 {
-	unsigned i;
+	unsigned i, j;
 	int ret;
-	unsigned int generated = 0;
+	unsigned int groups_selected = 0;
 	const gnutls_group_entry_st *group;
 	const version_entry_st *ver;
 
@@ -1107,39 +1132,33 @@ static int key_share_send_params(gnutls_session_t session,
 			       sizeof(selected_groups) /
 				       sizeof(selected_groups[0]));
 
-			/* generate key shares for out top-(max_groups) groups
-			 * if they are of different PK type. */
 			for (i = 0;
 			     i < session->internals.priorities->groups.size;
 			     i++) {
-				unsigned int j;
-
 				group = session->internals.priorities->groups
 						.entry[i];
 
-				for (j = 0; j < generated; j++) {
-					if (pk_types_overlap(
-						    group,
-						    selected_groups[j])) {
+				for (j = 0; j < groups_selected; j++) {
+					if (pk_types_match(group,
+							   selected_groups[j]))
 						break;
-					}
 				}
-				if (j < generated) {
+				if (j < groups_selected)
 					continue;
-				}
 
-				selected_groups[generated] = group;
+				_gnutls_debug_log("selecting group %s\n",
+						  group->name);
+				selected_groups[groups_selected] = group;
 
 				ret = client_gen_key_share(session, group,
 							   extdata);
 				if (ret == GNUTLS_E_INT_RET_0)
-					continue; /* no key share for this algorithm */
+					continue;
 				if (ret < 0)
 					return gnutls_assert_val(ret);
 
-				generated++;
-
-				if (generated >= max_groups)
+				groups_selected++;
+				if (groups_selected >= max_groups)
 					break;
 			}
 		}

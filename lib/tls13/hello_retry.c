@@ -122,6 +122,8 @@ int _gnutls13_recv_hello_retry_request(gnutls_session_t session,
 
 	session->internals.hsk_flags |= HSK_HRR_RECEIVED;
 
+	_gnutls_clear_key_shares(session); /* guard against key share reuse */
+
 	/* version */
 	ret = _gnutls_buffer_pop_data(buf, tmp, 2);
 	if (ret < 0)
